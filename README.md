@@ -10,10 +10,12 @@ platform) every 30 minutes and publishes a dashboard from it:
 
 *The dashboard on 8 Dec 2026, after the first day of snapshots. Road works are left out.*
 
-The dashboard filters by period, département and company (click a bar to filter too),
-and every chart has a table view. A filtered view can be shared: the filters live in the
+The dashboard is in English and French (switch at the top right; it opens in French
+for a browser set to French). It filters by period, département and company (click a
+bar to filter too), and every chart has a table view. A filtered view can be shared: the filters live in the
 address, for example
-[`#department=78 Yvelines&company=Keolis`](https://victoris93.github.io/idfm-bus-disruptions/#department=78%20Yvelines&company=Keolis).
+[`#department=78 Yvelines&company=Keolis`](https://victoris93.github.io/idfm-bus-disruptions/#department=78%20Yvelines&company=Keolis),
+or in French, [`#lang=fr`](https://victoris93.github.io/idfm-bus-disruptions/#lang=fr).
 
 ## Why it collects snapshots
 
@@ -53,7 +55,8 @@ appends to `data/update_data.log`.
 and force-pushes that folder to the `gh-pages` branch, which GitHub Pages serves. The
 branch always holds a single commit, so the data, rebuilt every 30 minutes, does not pile
 up in the repository's history. The page is static: it draws every chart in the
-browser from `dashboard_data.json`, with no library.
+browser from `dashboard_data.json`, with no library; `site/dashboard_strings.js` holds
+its English and French words.
 
 ## Data
 

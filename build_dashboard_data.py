@@ -28,6 +28,7 @@ import numpy as np
 import pandas as pd
 from loguru import logger
 
+from count_buses import REFERENCE_DAY
 from data_paths import (
     BUS_TRIP_SPANS,
     DASHBOARD_DATA,
@@ -35,8 +36,6 @@ from data_paths import (
     REFERENTIEL,
     SNAPSHOT_DIR,
 )
-
-REFERENCE_DAY = "Tue 8 Dec 2026"  # the day count_buses.py reads from the GTFS
 
 # Company = the group behind each operating company, by the start of its name.
 COMPANY_PREFIXES = [
@@ -402,7 +401,7 @@ def main() -> None:
         "snapshots_per_day": per_day.value_counts()
         .reindex(range(per_day.max() + 1), fill_value=0)
         .tolist(),
-        "reference_day": REFERENCE_DAY,
+        "reference_day": f"{REFERENCE_DAY:%Y-%m-%d}",
         "types": TYPE_ORDER,
         "reasons": sorted(reasons.index, key=lambda r: (r == NOT_STATED, -reasons[r])),
         "not_stated": NOT_STATED,

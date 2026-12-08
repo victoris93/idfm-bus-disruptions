@@ -43,6 +43,15 @@ h2 {
   font-weight: 600;
 }
 
+.page-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.page-header .segmented { flex: none; }
+
 .subtitle {
   margin: 0;
   max-width: 900px;

@@ -1,6 +1,7 @@
 // Dashboard of the disruptions on Île-de-France bus lines.
 // Reads dashboard_data.json (written by build_dashboard_data.py) and draws every
-// chart in plain SVG. Filters live in the URL hash, so a filtered view can be shared.
+// chart in plain SVG. Filters and language live in the URL hash, so a view can be shared.
+// Words come from dashboard_strings.js.
 "use strict";
 
 // Reference palette, slots 1-5 in order, gray for "Other": coloured by data.types order.
@@ -18,15 +19,14 @@ const LIST_PAGE = 100;
 const HEATMAP_MIN_WIDTH = 680; // narrower screens scroll the heatmap sideways
 const LINES_LISTED = 6; // a network-wide message can name a hundred lines
 const FULL_DAY_SNAPSHOTS = 48;
-const PERIODS = [["all", "All"], ["30", "Last 30 days"], ["7", "Last 7 days"], ["1", "Latest day"]];
-const PER_100 = "per 100 buses";
+const PERIODS = ["all", "30", "7", "1"];
+const BROWSER_LANGUAGE = (navigator.language || "en").toLowerCase().startsWith("fr") ? "fr" : "en";
 
-const state = { period: "all", department: "", company: "", search: "", listShown: LIST_PAGE, allOperators: false };
+const state = { period: "all", department: "", company: "", search: "", listShown: LIST_PAGE, allOperators: false, language: BROWSER_LANGUAGE };
 let data;
-
-const oneDecimal = new Intl.NumberFormat("en-GB", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-const whole = new Intl.NumberFormat("en-GB");
-const dayFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+let oneDecimal;
+let whole;
+let dayFormat;
 const measure = document.createElement("canvas").getContext("2d");
 const tooltip = document.getElementById("tooltip");
 
@@ -104,15 +104,28 @@ function rampColor(share) {
   return { fill: `rgb(${rgb.join(",")})`, dark: 0.2126 * r + 0.7152 * g + 0.0722 * bl < 0.3 };
 }
 
+function t(key, values) {
+  const text = STRINGS[state.language][key];
+  return typeof text === "function" ? text(values) : text;
+}
+
+// The French of a name from the data (type, reason, "Other operators"), if it has one.
+function label(name) {
+  return state.language === "fr" ? LABELS_FR[name] || name : name;
+}
+
+function utcDate(isoDate, plusDays = 0) {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + plusDays));
+}
+
 function dayLabel(day) {
-  const [y, m, d] = data.first_day.split("-").map(Number);
-  return dayFormat.format(new Date(Date.UTC(y, m - 1, d + day)));
+  return dayFormat.format(utcDate(data.first_day, day));
 }
 
 function stampLabel(stamp) {
   const [date, time] = stamp.split("T");
-  const [y, m, d] = date.split("-").map(Number);
-  return `${dayFormat.format(new Date(Date.UTC(y, m - 1, d)))}, ${time}`;
+  return t("stamp", { day: dayFormat.format(utcDate(date)), time });
 }
 
 function rate(count, buses) {
@@ -231,7 +244,7 @@ function emptyState(container, text) {
 
 // Horizontal bars, stacked when a row has several segments; the row is the hit target.
 function barChart(container, rows, { onClick, axisTitle }) {
-  if (!rows.length) return emptyState(container, "No buses in service for this selection.");
+  if (!rows.length) return emptyState(container, t("noBuses"));
   const width = container.clientWidth;
   const rowHeight = 30;
   const barHeight = 18;
@@ -273,7 +286,7 @@ function barChart(container, rows, { onClick, axisTitle }) {
     group.addEventListener("pointermove", event => showTip(event, row.tip));
     group.addEventListener("pointerleave", hideTip);
     group.setAttribute("tabindex", "0");
-    group.setAttribute("aria-label", `${row.label}: ${oneDecimal.format(row.total)} ${PER_100}`);
+    group.setAttribute("aria-label", `${row.label}: ${oneDecimal.format(row.total)} ${t("per100")}`);
     group.addEventListener("focus", () => showTipAt(group, row.tip));
     group.addEventListener("blur", hideTip);
     if (onClick) {
@@ -301,16 +314,16 @@ function typeRows(groups, keys, busesOf, selected) {
       const rowRate = rate(total, count);
       return {
         key,
-        label: key,
+        label: label(key),
         total: rowRate,
         dimmed: Boolean(selected) && key !== selected,
-        segments: byType.map((n, t) => ({ value: rate(n, count), color: TYPE_COLORS[t] })),
+        segments: byType.map((n, i) => ({ value: rate(n, count), color: TYPE_COLORS[i] })),
         tip: {
-          head: `${key} · ${oneDecimal.format(rowRate)} ${PER_100}`,
-          rows: byType.map((n, t) => ({ value: oneDecimal.format(rate(n, count)), label: `${data.types[t]} (${n})`, color: TYPE_COLORS[t] })).filter((_, t) => byType[t] > 0),
-          foot: `${whole.format(total)} disruptions, ${whole.format(count)} buses in service`,
+          head: `${label(key)} · ${oneDecimal.format(rowRate)} ${t("per100")}`,
+          rows: byType.map((n, i) => ({ value: oneDecimal.format(rate(n, count)), label: `${label(data.types[i])} (${n})`, color: TYPE_COLORS[i] })).filter((_, i) => byType[i] > 0),
+          foot: t("rowFoot", { disruptions: whole.format(total), buses: whole.format(count) }),
         },
-        table: [key, whole.format(total), whole.format(count), oneDecimal.format(rowRate), ...byType.map(n => oneDecimal.format(rate(n, count)))],
+        table: [label(key), whole.format(total), whole.format(count), oneDecimal.format(rowRate), ...byType.map(n => oneDecimal.format(rate(n, count)))],
       };
     })
     .sort((a, b) => b.total - a.total);
@@ -318,8 +331,8 @@ function typeRows(groups, keys, busesOf, selected) {
 
 function typeTableColumns(first) {
   return [
-    { label: first }, { label: "Disruptions", number: true }, { label: "Buses", number: true },
-    { label: `Total ${PER_100}`, number: true }, ...data.types.map(t => ({ label: t, number: true })),
+    { label: first }, { label: t("disruptions"), number: true }, { label: t("buses"), number: true },
+    { label: t("totalPer100"), number: true }, ...data.types.map(type => ({ label: label(type), number: true })),
   ];
 }
 
@@ -328,10 +341,10 @@ function renderCompanies(inRange) {
   const groups = countGroups(inRange, line => line.company, { department: state.department });
   const rows = typeRows(groups, data.companies, c => buses(c, state.department), state.company);
   barChart(card.querySelector(".chart"), rows, {
-    axisTitle: `Disruptions ${PER_100} in service${state.department ? `, ${state.department}` : ""}`,
+    axisTitle: t("axisRate", { where: state.department }),
     onClick: key => setFilter("company", state.company === key ? "" : key),
   });
-  fillTable(card.querySelector(".table-view"), typeTableColumns("Company"), rows.map(r => r.table));
+  fillTable(card.querySelector(".table-view"), typeTableColumns(t("company")), rows.map(r => r.table));
   return rows.map(r => r.key);
 }
 
@@ -340,10 +353,10 @@ function renderDepartments(inRange) {
   const groups = countGroups(inRange, line => line.department, { company: state.company });
   const rows = typeRows(groups, data.departments, d => buses(state.company, d), state.department);
   barChart(card.querySelector(".chart"), rows, {
-    axisTitle: `Disruptions ${PER_100} in service${state.company ? `, ${state.company}` : ""}`,
+    axisTitle: t("axisRate", { where: label(state.company) }),
     onClick: key => setFilter("department", state.department === key ? "" : key),
   });
-  fillTable(card.querySelector(".table-view"), typeTableColumns("Département"), rows.map(r => r.table));
+  fillTable(card.querySelector(".table-view"), typeTableColumns(t("department")), rows.map(r => r.table));
 }
 
 function renderOperators(inRange) {
@@ -365,23 +378,24 @@ function renderOperators(inRange) {
     tip: {
       head: row.op,
       rows: [
-        { value: oneDecimal.format(row.rate), label: PER_100 },
-        { value: whole.format(row.total), label: "disruptions" },
-        { value: whole.format(row.buses), label: "buses in service" },
+        { value: oneDecimal.format(row.rate), label: t("per100") },
+        { value: whole.format(row.total), label: t("disruptionsCount") },
+        { value: whole.format(row.buses), label: t("busesInService") },
       ],
-      foot: data.operators[row.op],
+      foot: label(data.operators[row.op]),
     },
-  })), { axisTitle: `Disruptions ${PER_100} in service` });
+  })), { axisTitle: t("axisRate", {}) });
   fillTable(card.querySelector(".table-view"),
-    [{ label: "Operating company" }, { label: "Company" }, { label: "Disruptions", number: true }, { label: "Buses", number: true }, { label: PER_100, number: true }],
-    ranked.map(row => [row.op, data.operators[row.op], whole.format(row.total), whole.format(row.buses), oneDecimal.format(row.rate)]));
+    [{ label: t("operator") }, { label: t("company") }, { label: t("disruptions"), number: true }, { label: t("buses"), number: true }, { label: t("per100"), number: true }],
+    ranked.map(row => [row.op, label(data.operators[row.op]), whole.format(row.total), whole.format(row.buses), oneDecimal.format(row.rate)]));
 
-  const where = [state.department, state.company].filter(Boolean).join(", ");
-  document.getElementById("operators-note").textContent =
-    `${state.allOperators ? "All" : `The ${Math.min(OPERATORS_SHOWN, ranked.length)} highest of`} ${ranked.length} operating companies with at least ${MIN_BUSES_RANKED} buses in service${where ? ` (${where})` : ""}.`;
+  const where = [state.department, label(state.company)].filter(Boolean).join(", ");
+  document.getElementById("operators-note").textContent = t("operatorsNote", {
+    all: state.allOperators, shown: Math.min(OPERATORS_SHOWN, ranked.length), total: ranked.length, min: MIN_BUSES_RANKED, where,
+  });
   const more = document.getElementById("operators-more");
   more.hidden = ranked.length <= OPERATORS_SHOWN;
-  more.textContent = state.allOperators ? `Show the ${OPERATORS_SHOWN} highest only` : `Show all ${ranked.length}`;
+  more.textContent = state.allOperators ? t("showTopOperators", { shown: OPERATORS_SHOWN }) : t("showAllOperators", { total: ranked.length });
 }
 
 function renderReasons(inRange, companyOrder) {
@@ -390,22 +404,22 @@ function renderReasons(inRange, companyOrder) {
   const groups = countGroups(inRange, line => line.company, { department: state.department });
   const all = countGroups(inRange, () => "all", { department: state.department }).get("all");
   const rows = [
-    { key: "", label: "All companies", group: all },
-    ...companyOrder.filter(c => groups.has(c)).map(c => ({ key: c, label: c, group: groups.get(c) })),
+    { key: "", label: t("allCompaniesRow"), group: all },
+    ...companyOrder.filter(c => groups.has(c)).map(c => ({ key: c, label: label(c), group: groups.get(c) })),
   ].filter(row => row.group);
   fillTable(card.querySelector(".table-view"),
-    [{ label: "Company" }, { label: "Disruptions", number: true }, ...data.reasons.map(r => ({ label: `${r} (%)`, number: true }))],
+    [{ label: t("company") }, { label: t("disruptions"), number: true }, ...data.reasons.map(r => ({ label: `${label(r)} (%)`, number: true }))],
     rows.map(row => [row.label, whole.format(row.group.total), ...data.reasons.map(r => whole.format(percent(row.group.byReason.get(r) || 0, row.group.total)))]));
-  if (!rows.length) return emptyState(container, "No disruptions for this selection.");
+  if (!rows.length) return emptyState(container, t("noDisruptions"));
 
   const width = Math.max(container.clientWidth, HEATMAP_MIN_WIDTH);
   const labelWidth = Math.min(Math.max(...rows.map(r => textWidth(`${r.label} (${r.group.total})`, 12, r.key ? 400 : 600))) + 16, width * 0.3);
   const cellWidth = (width - labelWidth) / data.reasons.length;
   const cellHeight = 30;
-  const headers = data.reasons.map(r => wrap(r, cellWidth - 8));
+  const headers = data.reasons.map(r => wrap(label(r), cellWidth - 8));
   const headerHeight = Math.max(...headers.map(h => h.length)) * 15 + 8;
   const legendTop = headerHeight + rows.length * cellHeight + 14;
-  const root = svg("svg", { width, height: legendTop + 30, role: "img", "aria-label": "Reasons given, % of each company's disruptions" });
+  const root = svg("svg", { width, height: legendTop + 30, role: "img", "aria-label": t("reasonsAria") });
 
   headers.forEach((lines, c) => {
     lines.forEach((line, l) => {
@@ -424,14 +438,14 @@ function renderReasons(inRange, companyOrder) {
       const cell = svg("rect", {
         x: labelWidth + c * cellWidth + 1, y: top + 1, width: cellWidth - 2, height: cellHeight - 2,
         rx: 2, fill: color.fill, stroke: share === 0 ? GRID : "none", class: "mark", tabindex: "0",
-        "aria-label": `${row.label}, ${reason}: ${share}%`,
+        "aria-label": `${row.label}, ${label(reason)}: ${t("pct", share)}`,
       }, group);
       if (share >= 10) {
-        svgText(group, labelWidth + (c + 0.5) * cellWidth, top + cellHeight / 2 + 4, `${share}%`, {
+        svgText(group, labelWidth + (c + 0.5) * cellWidth, top + cellHeight / 2 + 4, t("pct", share), {
           "text-anchor": "middle", class: color.dark ? "on-dark" : "", "pointer-events": "none",
         });
       }
-      const tip = { head: row.label, rows: [{ value: `${share}%`, label: reason }], foot: `${count} of ${row.group.total} disruptions` };
+      const tip = { head: row.label, rows: [{ value: t("pct", share), label: label(reason) }], foot: t("cellFoot", { count, total: row.group.total }) };
       cell.addEventListener("pointermove", event => showTip(event, tip));
       cell.addEventListener("pointerleave", hideTip);
       cell.addEventListener("focus", () => showTipAt(cell, tip));
@@ -443,8 +457,8 @@ function renderReasons(inRange, companyOrder) {
   const gradient = svg("linearGradient", { id: "ramp" }, svg("defs", {}, root));
   SEQUENTIAL.forEach((hex, i) => svg("stop", { offset: `${(i / (SEQUENTIAL.length - 1)) * 100}%`, "stop-color": hex }, gradient));
   svg("rect", { x: labelWidth, y: legendTop, width: 160, height: 8, rx: 2, fill: "url(#ramp)", stroke: GRID }, root);
-  svgText(root, labelWidth, legendTop + 22, "0%", { class: "tick" });
-  svgText(root, labelWidth + 160, legendTop + 22, "100% of the row", { class: "tick", "text-anchor": "end" });
+  svgText(root, labelWidth, legendTop + 22, t("pct", 0), { class: "tick" });
+  svgText(root, labelWidth + 160, legendTop + 22, t("scaleEnd"), { class: "tick", "text-anchor": "end" });
   container.replaceChildren(root);
 }
 
@@ -459,7 +473,7 @@ function renderTrend(slice, [first, last]) {
     }
   }
   fillTable(card.querySelector(".table-view"),
-    [{ label: "Day" }, { label: "Snapshots", number: true }, ...data.types.map(t => ({ label: t, number: true }))],
+    [{ label: t("day") }, { label: t("snapshots"), number: true }, ...data.types.map(type => ({ label: label(type), number: true }))],
     days.map((day, i) => [dayLabel(day), whole.format(data.snapshots_per_day[day]), ...counts.map(series => whole.format(series[i]))]));
 
   const width = container.clientWidth;
@@ -471,7 +485,7 @@ function renderTrend(slice, [first, last]) {
   const plotTop = 8;
   const x = i => (days.length === 1 ? left + (width - left - right) / 2 : left + (i / (days.length - 1)) * (width - left - right));
   const y = value => plotBottom - (value / axis.top) * (plotBottom - plotTop);
-  const root = svg("svg", { width, height, role: "img", "aria-label": "Disruptions live each day, by type" });
+  const root = svg("svg", { width, height, role: "img", "aria-label": t("trendTitle") });
 
   for (const tick of axis.values) {
     svg("line", { x1: left, x2: width - right, y1: y(tick), y2: y(tick), stroke: tick === 0 ? AXIS : GRID, "stroke-width": 1, "shape-rendering": "crispEdges" }, root);
@@ -484,31 +498,31 @@ function renderTrend(slice, [first, last]) {
     svgText(root, x(i), plotBottom + 18, dayLabel(day), { class: "tick", "text-anchor": anchor });
   });
 
-  counts.forEach((series, t) => {
+  counts.forEach((series, s) => {
     if (!series.some(Boolean)) return;
     svg("path", {
       d: series.map((value, i) => `${i ? "L" : "M"}${x(i)},${y(value)}`).join(""),
-      fill: "none", stroke: TYPE_COLORS[t], "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round",
+      fill: "none", stroke: TYPE_COLORS[s], "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round",
     }, root);
   });
-  counts.forEach((series, t) => {
+  counts.forEach((series, s) => {
     if (!series.some(Boolean)) return;
     series.forEach((value, i) => {
       const partial = data.snapshots_per_day[days[i]] < FULL_DAY_SNAPSHOTS;
       svg("circle", {
-        cx: x(i), cy: y(value), r: 4, fill: partial ? "#ffffff" : TYPE_COLORS[t],
-        stroke: partial ? TYPE_COLORS[t] : "#ffffff", "stroke-width": 2,
+        cx: x(i), cy: y(value), r: 4, fill: partial ? "#ffffff" : TYPE_COLORS[s],
+        stroke: partial ? TYPE_COLORS[s] : "#ffffff", "stroke-width": 2,
       }, root);
     });
   });
 
   // Crosshair: snaps to the nearest day; arrow keys move it.
   const crosshair = svg("line", { y1: plotTop, y2: plotBottom, stroke: AXIS, "stroke-width": 1, visibility: "hidden" }, root);
-  const overlay = svg("rect", { x: left, y: plotTop, width: width - left - right, height: plotBottom - plotTop, fill: "transparent", tabindex: "0", "aria-label": "Daily counts; use the arrow keys" }, root);
+  const overlay = svg("rect", { x: left, y: plotTop, width: width - left - right, height: plotBottom - plotTop, fill: "transparent", tabindex: "0", "aria-label": t("trendKeys") }, root);
   let focused = days.length - 1;
   const tipFor = i => ({
-    head: `${dayLabel(days[i])} · ${data.snapshots_per_day[days[i]]} snapshots`,
-    rows: data.types.map((type, t) => ({ value: whole.format(counts[t][i]), label: type, color: TYPE_COLORS[t] })),
+    head: t("trendTip", { day: dayLabel(days[i]), snapshots: data.snapshots_per_day[days[i]] }),
+    rows: data.types.map((type, s) => ({ value: whole.format(counts[s][i]), label: label(type), color: TYPE_COLORS[s] })),
   });
   const moveTo = i => {
     focused = i;
@@ -555,11 +569,15 @@ function renderTiles(slice) {
   const topType = byType.indexOf(Math.max(...byType));
   const stated = [...byReason].filter(([reason]) => reason !== data.not_stated).sort((a, b) => b[1] - a[1]);
   const tiles = [
-    ["Disruptions", whole.format(slice.length), "on bus lines, live in the period"],
-    [`Disruptions ${PER_100}`, oneDecimal.format(rate(slice.length, busCount)), `${whole.format(busCount)} buses in service at the peak`],
-    ["Most common type", slice.length ? data.types[topType] : "–", slice.length ? `${percent(byType[topType], slice.length)}% of the disruptions` : ""],
-    ["Most common reason given", stated.length ? stated[0][0] : "–",
-      stated.length ? `${percent(stated[0][1], slice.length)}% of the disruptions; ${percent(byReason.get(data.not_stated) || 0, slice.length)}% give none` : ""],
+    [t("disruptions"), whole.format(slice.length), t("tileDisruptionsNote")],
+    [t("tileRate"), oneDecimal.format(rate(slice.length, busCount)), t("tileRateNote", { buses: whole.format(busCount) })],
+    [t("tileType"), slice.length ? label(data.types[topType]) : "–",
+      slice.length ? t("tileTypeNote", { share: t("pct", percent(byType[topType], slice.length)) }) : ""],
+    [t("tileReason"), stated.length ? label(stated[0][0]) : "–",
+      stated.length ? t("tileReasonNote", {
+        share: t("pct", percent(stated[0][1], slice.length)),
+        none: t("pct", percent(byReason.get(data.not_stated) || 0, slice.length)),
+      }) : ""],
   ];
   document.getElementById("tiles").replaceChildren(...tiles.map(([label, value, note], i) => {
     const tile = element("div", "tile");
@@ -576,11 +594,11 @@ function renderList(slice) {
       const lines = d.lineObjects.filter(line => lineMatches(line, filters));
       const names = [...new Set(lines.map(line => line.name))];
       const operators = [...new Set(lines.map(line => line.operator))];
-      const listed = (values, noun) =>
-        values.length > LINES_LISTED ? `${values.slice(0, LINES_LISTED).join(", ")} and ${values.length - LINES_LISTED} more ${noun}` : values.join(", ");
-      return { d, lines: listed(names, "lines"), operators: listed(operators, "companies"), search: `${names.join(" ")} ${operators.join(" ")}` };
+      const listed = (values, more) =>
+        values.length > LINES_LISTED ? `${values.slice(0, LINES_LISTED).join(", ")} ${t(more, { n: values.length - LINES_LISTED })}` : values.join(", ");
+      return { d, lines: listed(names, "moreLines"), operators: listed(operators, "moreOperators"), search: `${names.join(" ")} ${operators.join(" ")}` };
     })
-    .filter(row => !query || `${row.search} ${row.d.title} ${row.d.type} ${row.d.reason}`.toLowerCase().includes(query))
+    .filter(row => !query || `${row.search} ${row.d.title} ${label(row.d.type)} ${label(row.d.reason)}`.toLowerCase().includes(query))
     .sort((a, b) => b.d.last_seen.localeCompare(a.d.last_seen) || b.d.first_seen.localeCompare(a.d.first_seen));
   const body = document.querySelector("#list tbody");
   body.replaceChildren(...rows.slice(0, state.listShown).map(row => {
@@ -588,17 +606,16 @@ function renderList(slice) {
     const typeCell = element("td", "nowrap");
     const key = element("i");
     key.style.cssText = `display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px;background:${TYPE_COLORS[row.d.typeIndex]}`;
-    typeCell.append(key, row.d.type);
-    const title = row.d.messages > 1 ? `${row.d.title} (${row.d.messages} messages)` : row.d.title;
-    tr.append(element("td", "", row.lines), element("td", "", title), typeCell, element("td", "", row.d.reason),
+    typeCell.append(key, label(row.d.type));
+    const title = row.d.messages > 1 ? `${row.d.title} (${t("messages", { n: row.d.messages })})` : row.d.title;
+    tr.append(element("td", "", row.lines), element("td", "", title), typeCell, element("td", "", label(row.d.reason)),
       element("td", "", row.operators), element("td", "nowrap", stampLabel(row.d.first_seen)), element("td", "nowrap", stampLabel(row.d.last_seen)));
     return tr;
   }));
-  document.getElementById("list-note").textContent =
-    `${whole.format(rows.length)} disruption${rows.length === 1 ? "" : "s"}${query ? " match the search" : " in the period and filters"}; latest seen first.`;
+  document.getElementById("list-note").textContent = t("listNote", { n: whole.format(rows.length), count: rows.length, query });
   const more = document.getElementById("list-more");
   more.hidden = rows.length <= state.listShown;
-  more.textContent = `Show ${Math.min(LIST_PAGE, rows.length - state.listShown)} more`;
+  more.textContent = t("showMore", { n: Math.min(LIST_PAGE, rows.length - state.listShown) });
 }
 
 // ---------- state and wiring ----------
@@ -638,6 +655,7 @@ function writeHash() {
   if (state.period !== "all") params.set("period", state.period);
   if (state.department) params.set("department", state.department);
   if (state.company) params.set("company", state.company);
+  if (state.language !== BROWSER_LANGUAGE) params.set("lang", state.language);
   const hash = params.toString();
   history.replaceState(null, "", hash ? `#${hash}` : location.pathname + location.search);
 }
@@ -645,46 +663,71 @@ function writeHash() {
 function readHash() {
   const params = new URLSearchParams(location.hash.slice(1));
   const period = params.get("period");
-  state.period = PERIODS.some(([value]) => value === period) ? period : "all";
+  state.period = PERIODS.includes(period) ? period : "all";
+  state.language = params.get("lang") in STRINGS ? params.get("lang") : BROWSER_LANGUAGE;
   state.department = data.departments.includes(params.get("department")) ? params.get("department") : "";
   state.company = data.companies.includes(params.get("company")) ? params.get("company") : "";
 }
 
 function fillSelect(select, allLabel, values) {
-  select.replaceChildren(new Option(allLabel, ""), ...values.map(value => new Option(value, value)));
+  select.replaceChildren(new Option(allLabel, ""), ...values.map(value => new Option(label(value), value)));
 }
 
 function fillLegends() {
   for (const legend of document.querySelectorAll("[data-legend]")) {
-    legend.replaceChildren(...data.types.map((type, t) => {
+    legend.replaceChildren(...data.types.map((type, i) => {
       const item = element("span");
       const swatch = element("i", legend.dataset.legend === "types-line" ? "line" : "");
-      swatch.style.background = TYPE_COLORS[t];
-      item.append(swatch, type);
+      swatch.style.background = TYPE_COLORS[i];
+      item.append(swatch, label(type));
       return item;
     }));
   }
 }
 
-function init() {
-  const lastDay = data.snapshots_per_day.length - 1;
-  document.getElementById("subtitle").textContent =
-    `Disruptions per 100 buses in service, by company, département, type and reason. ` +
-    `Saved from PRIM's live disruption feed every 30 minutes since ${dayLabel(0)} ${data.first_day.slice(0, 4)}; ` +
-    `last snapshot ${stampLabel(data.updated)} (Paris time), ${lastDay + 1} day${lastDay ? "s" : ""} so far. Road works are left out.`;
-  document.getElementById("reference-day").textContent = data.reference_day;
+// Puts every word that does not depend on the filters in the current language.
+function applyLanguage() {
+  const locale = t("locale");
+  oneDecimal = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  whole = new Intl.NumberFormat(locale);
+  dayFormat = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", timeZone: "UTC" });
+  document.documentElement.lang = state.language;
+  document.title = t("pageTitle");
+  for (const node of document.querySelectorAll("[data-i18n]")) node.textContent = t(node.dataset.i18n);
+  for (const node of document.querySelectorAll("[data-i18n-label]")) node.setAttribute("aria-label", t(node.dataset.i18nLabel));
+  for (const node of document.querySelectorAll("[data-i18n-placeholder]")) node.placeholder = t(node.dataset.i18nPlaceholder);
+  for (const node of document.querySelectorAll(".method-text")) node.hidden = node.lang !== state.language;
+  for (const button of document.querySelectorAll("#language button")) {
+    button.setAttribute("aria-checked", String(button.dataset.lang === state.language));
+  }
+  for (const button of document.querySelectorAll("#period button")) button.textContent = t("periods")[button.dataset.period];
 
-  const period = document.getElementById("period");
-  period.replaceChildren(...PERIODS.map(([value, label]) => {
-    const button = element("button", "", label);
+  const longDay = new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+  for (const node of document.querySelectorAll(".reference-day")) node.textContent = longDay.format(utcDate(data.reference_day));
+  const start = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(utcDate(data.first_day));
+  document.getElementById("subtitle").textContent =
+    t("subtitle", { start, last: stampLabel(data.updated), days: data.snapshots_per_day.length });
+  fillSelect(document.getElementById("department"), t("allDepartments"), data.departments);
+  fillSelect(document.getElementById("company"), t("allCompanies"), data.companies);
+  fillLegends();
+}
+
+function init() {
+  document.getElementById("period").replaceChildren(...PERIODS.map(value => {
+    const button = element("button");
     button.type = "button";
     button.dataset.period = value;
     button.setAttribute("role", "radio");
     button.addEventListener("click", () => setFilter("period", value));
     return button;
   }));
-  fillSelect(document.getElementById("department"), "All départements", data.departments);
-  fillSelect(document.getElementById("company"), "All companies", data.companies);
+  for (const button of document.querySelectorAll("#language button")) {
+    button.addEventListener("click", () => {
+      state.language = button.dataset.lang;
+      applyLanguage();
+      render();
+    });
+  }
   document.getElementById("department").addEventListener("change", event => setFilter("department", event.target.value));
   document.getElementById("company").addEventListener("change", event => setFilter("company", event.target.value));
   document.getElementById("reset").addEventListener("click", () => {
@@ -716,8 +759,8 @@ function init() {
       if (legend) legend.hidden = showTable;
     });
   }
-  fillLegends();
   readHash();
+  applyLanguage();
   render();
   let resizeTimer;
   window.addEventListener("resize", () => {
@@ -726,6 +769,7 @@ function init() {
   });
   window.addEventListener("hashchange", () => {
     readHash();
+    applyLanguage();
     render();
   });
 }
@@ -744,5 +788,5 @@ fetch("dashboard_data.json", { cache: "no-cache" })
     init();
   })
   .catch(error => {
-    document.getElementById("subtitle").textContent = `The data could not be loaded (${error.message}).`;
+    document.getElementById("subtitle").textContent = t("loadError", { error: error.message });
   });
