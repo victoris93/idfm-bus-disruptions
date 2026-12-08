@@ -103,12 +103,28 @@ const STRINGS = {
     mapTitle: "Disruptions per 100 buses, across Île-de-France",
     mapNote: v =>
       `Each spike is a city, as tall as the disruptions per 100 buses on the lines serving it and its neighbours (within about 2 km). ` +
-      `The highest reaches ${v.peak}. Period and company filters apply; click a spike to filter its city.`,
+      `The highest reaches ${v.peak}. Period and company filters apply; click a spike, or pick a city above, to highlight it and filter the page; click it again to clear.`,
     mapAria: "Relief map of disruptions per 100 buses across Île-de-France",
     mapTip: v => `${v.disruptions} disruptions, ${v.buses} buses in service`,
     mapOwnRate: "per 100 buses in the city",
     mapAroundRate: "per 100 buses around it (spike)",
     mapTableNote: v => `Cities with at least ${v.min} buses in service`,
+    distanceTitle: "Disruptions per 100 buses, by distance from central Paris",
+    distanceNote: v =>
+      `Each dot is a city, placed by how far its centre is from Paris 1er, coloured by its most frequent reason and sized by the buses serving it. ` +
+      `The strip below holds the ${v.none} cities with buses but no disruption. Click a reason to isolate it, again to show them all. Period and company filters apply.`,
+    distanceAria: "Scatterplot of disruptions per 100 buses in each city against its distance from Paris 1er",
+    distanceAxis: "Distance from Paris 1er (km)",
+    distanceRateAxis: "Disruptions per 100 buses (log scale)",
+    distanceNone: "None",
+    distanceParis: "Paris",
+    distanceRho: v => `Spearman ρ = ${v.rho}`,
+    distanceRhoFoot: v => `distance vs. rate, ${v.n} ${v.reason ? `cities where it leads` : "cities"} with at least ${v.min} buses`,
+    distanceRhoNone: v => `Too few cities with at least ${v.min} buses to compute ρ`,
+    distanceKm: v => `${v.km} km from Paris 1er`,
+    distanceMain: "main reason",
+    distanceColumns: ["City", "km from Paris 1er", "Disruptions", "Buses", "Per 100 buses", "Main reason"],
+    distanceIsolate: v => `Show only cities where ${v} leads`,
   },
   fr: {
     locale: "fr-FR",
@@ -207,12 +223,28 @@ const STRINGS = {
     mapTitle: "Perturbations pour 100 bus, sur toute l'Île-de-France",
     mapNote: v =>
       `Chaque pic est une commune, aussi haut que le nombre de perturbations pour 100 bus sur les lignes qui la desservent, elle et ses voisines (à 2 km environ). ` +
-      `Le plus haut atteint ${v.peak}. Les filtres de période et de groupe s'appliquent ; cliquez sur un pic pour filtrer sa commune.`,
+      `Le plus haut atteint ${v.peak}. Les filtres de période et de groupe s'appliquent ; cliquez sur un pic, ou choisissez une commune plus haut, pour la mettre en évidence et filtrer la page ; cliquez à nouveau pour annuler.`,
     mapAria: "Carte en relief des perturbations pour 100 bus en Île-de-France",
     mapTip: v => `${v.disruptions} perturbations, ${v.buses} bus en service`,
     mapOwnRate: "pour 100 bus dans la commune",
     mapAroundRate: "pour 100 bus autour (pic)",
     mapTableNote: v => `Communes ayant au moins ${v.min} bus en service`,
+    distanceTitle: "Perturbations pour 100 bus, selon la distance au centre de Paris",
+    distanceNote: v =>
+      `Chaque point est une commune, placée selon la distance de son centre à Paris 1er, colorée selon son motif le plus fréquent et dimensionnée selon les bus qui la desservent. ` +
+      `La bande du bas réunit les ${v.none} communes desservies sans aucune perturbation. Cliquez sur un motif pour l'isoler, à nouveau pour tout afficher. Les filtres de période et de groupe s'appliquent.`,
+    distanceAria: "Nuage de points des perturbations pour 100 bus de chaque commune selon sa distance à Paris 1er",
+    distanceAxis: "Distance à Paris 1er (km)",
+    distanceRateAxis: "Perturbations pour 100 bus (échelle log)",
+    distanceNone: "Aucune",
+    distanceParis: "Paris",
+    distanceRho: v => `ρ de Spearman = ${v.rho}`,
+    distanceRhoFoot: v => `distance et taux, ${v.n} communes${v.reason ? " où il domine" : ""} d'au moins ${v.min} bus`,
+    distanceRhoNone: v => `Trop peu de communes d'au moins ${v.min} bus pour calculer ρ`,
+    distanceKm: v => `à ${v.km} km de Paris 1er`,
+    distanceMain: "motif principal",
+    distanceColumns: ["Commune", "km de Paris 1er", "Perturbations", "Bus", "Pour 100 bus", "Motif principal"],
+    distanceIsolate: v => `N'afficher que les communes où domine : ${v}`,
   },
 };
 

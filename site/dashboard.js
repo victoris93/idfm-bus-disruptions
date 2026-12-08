@@ -24,7 +24,7 @@ const BROWSER_LANGUAGE = (navigator.language || "en").toLowerCase().startsWith("
 
 const state = {
   period: "all", department: "", commune: "", company: "", operator: "",
-  search: "", listShown: LIST_PAGE, allOperators: false, language: BROWSER_LANGUAGE,
+  search: "", listShown: LIST_PAGE, allOperators: false, reason: "", language: BROWSER_LANGUAGE,
 };
 let data;
 let comboboxes = [];
@@ -786,6 +786,210 @@ function renderList(slice) {
 
 // Relief map: Île-de-France tilted away from the reader, one spike per city, as tall as
 // the disruptions per 100 buses around it. Borders: site/idf_departements.json.
+// ---------- disruptions per 100 buses against distance from Paris 1er ----------
+
+// One colour per reason; "Not stated" is grey. Checked for colour-blind separation.
+const REASON_COLORS = {
+  "Operating problems (staff, vehicles)": "#e0294a",
+  "Events, markets, demonstrations": "#9b5cf0",
+  "Street incident, accident, security": "#ff7a1a",
+  "Obstructive parking": "#d49b00",
+  "Road traffic": "#00b8a0",
+  "Not stated": "#b4b4b4",
+};
+const MUTED = "#dcdcdc";
+const CENTRE = "75101"; // Paris 1er
+
+function kmBetween([lon1, lat1], [lon2, lat2]) {
+  const kx = 111.32 * Math.cos((((lat1 + lat2) / 2) * Math.PI) / 180);
+  return Math.hypot((lon1 - lon2) * kx, (lat1 - lat2) * 110.57);
+}
+
+// Ranks, ties sharing the mean of their positions.
+function ranks(values) {
+  const order = values.map((v, i) => [v, i]).sort((a, b) => a[0] - b[0]);
+  const result = new Array(values.length);
+  for (let i = 0; i < order.length;) {
+    let j = i;
+    while (j + 1 < order.length && order[j + 1][0] === order[i][0]) j += 1;
+    for (let k = i; k <= j; k += 1) result[order[k][1]] = (i + j) / 2;
+    i = j + 1;
+  }
+  return result;
+}
+
+function spearman(xs, ys) {
+  if (xs.length < 3) return null;
+  const [rx, ry] = [ranks(xs), ranks(ys)];
+  const mean = rx.reduce((a, b) => a + b, 0) / rx.length;
+  let sxy = 0, sxx = 0, syy = 0;
+  for (let i = 0; i < rx.length; i += 1) {
+    sxy += (rx[i] - mean) * (ry[i] - mean);
+    sxx += (rx[i] - mean) ** 2;
+    syy += (ry[i] - mean) ** 2;
+  }
+  return sxx > 0 && syy > 0 ? sxy / Math.sqrt(sxx * syy) : null;
+}
+
+function renderDistance(inRange) {
+  const card = document.getElementById("card-distance");
+  const container = card.querySelector(".chart");
+  const centre = data.commune_lonlat[CENTRE];
+  const who = whoKey();
+  const filters = whoFilters();
+  const reasons = data.reasons;
+  if (state.reason && !reasons.includes(state.reason)) state.reason = "";
+
+  // The legend: one button per reason.
+  const legend = document.getElementById("distance-legend");
+  legend.classList.toggle("isolating", Boolean(state.reason));
+  legend.replaceChildren(...reasons.map(reason => {
+    const button = element("button");
+    button.type = "button";
+    button.setAttribute("aria-pressed", String(state.reason === reason));
+    button.title = t("distanceIsolate", label(reason));
+    const swatch = element("i");
+    swatch.style.background = REASON_COLORS[reason] || MUTED;
+    button.append(swatch, label(reason));
+    button.addEventListener("click", () => {
+      state.reason = state.reason === reason ? "" : reason;
+      renderDistance(inRange);
+    });
+    return button;
+  }));
+
+  // Disruptions per city, by reason; one disruption counts once in each city.
+  const byCity = new Map();
+  for (const disruption of inRange) {
+    const cities = new Set();
+    for (const line of disruption.lineObjects) {
+      if (lineMatches(line, filters)) for (const code of line.communes) cities.add(code);
+    }
+    for (const code of cities) {
+      if (!byCity.has(code)) byCity.set(code, new Map());
+      const counts = byCity.get(code);
+      counts.set(disruption.reason, (counts.get(disruption.reason) || 0) + 1);
+    }
+  }
+  const cities = [];
+  const none = [];
+  for (const [code, lonLat] of Object.entries(data.commune_lonlat)) {
+    const busCount = buses(who, `m:${code}`);
+    if (busCount <= 0) continue;
+    const km = kmBetween(lonLat, centre);
+    const counts = byCity.get(code);
+    if (!counts) {
+      none.push({ code, km, buses: busCount });
+      continue;
+    }
+    const total = [...counts.values()].reduce((a, b) => a + b, 0);
+    // The most frequent reason; ties go to the one listed first ("Not stated" is last).
+    const main = reasons.reduce((best, r) => ((counts.get(r) || 0) > (counts.get(best) || 0) ? r : best), reasons[0]);
+    cities.push({ code, km, buses: busCount, disruptions: total, rate: rate(total, busCount), main, counts });
+  }
+
+  fillTable(card.querySelector(".table-view"),
+    t("distanceColumns").map((name, i) => ({ label: name, number: i >= 1 && i <= 4 })),
+    [...cities].sort((a, b) => a.km - b.km).map(city => [
+      communeLabel(city.code), oneDecimal.format(city.km), whole.format(city.disruptions),
+      whole.format(city.buses), oneDecimal.format(city.rate), label(city.main),
+    ]));
+  document.getElementById("distance-note").textContent = t("distanceNote", { none: whole.format(none.length) });
+  if (!cities.length) return emptyState(container, t("noBuses"));
+
+  // Scales: distance across, rate up on a log scale.
+  const width = container.clientWidth;
+  const left = 48, right = 16, top = 16, plotHeight = Math.min(420, Math.max(260, width * 0.42));
+  const stripTop = top + plotHeight + 14, stripHeight = 34;
+  const bottom = stripTop + stripHeight;
+  const height = bottom + 44;
+  const kmMax = Math.ceil(Math.max(...cities.map(c => c.km), ...none.map(c => c.km)) / 10) * 10;
+  const x = km => left + (km / kmMax) * (width - left - right);
+  // The log axis spans the data, with a little room, not whole decades.
+  const logLow = Math.log10(Math.min(...cities.map(c => c.rate))) - 0.08;
+  const logHigh = Math.log10(Math.max(...cities.map(c => c.rate))) + 0.05;
+  const logMin = Math.floor(logLow), logMax = Math.ceil(logHigh);
+  const y = value => top + plotHeight - ((Math.log10(value) - logLow) / Math.max(0.5, logHigh - logLow)) * plotHeight;
+  const radius = count => 2 + Math.sqrt(count) * 0.42;
+
+  const root = svg("svg", { width, height, role: "img", "aria-label": t("distanceAria") });
+  for (let p = logMin; p <= logMax; p += 1) {
+    for (const m of [1, 2, 5]) {
+      const value = m * 10 ** p;
+      if (Math.log10(value) > logHigh || Math.log10(value) < logLow) continue;
+      const yy = y(value);
+      svg("line", { x1: left, x2: width - right, y1: yy, y2: yy, stroke: GRID, "stroke-width": 1, "shape-rendering": "crispEdges" }, root);
+      svgText(root, left - 6, yy + 4, value >= 1 ? whole.format(value) : oneDecimal.format(value), { class: "tick", "text-anchor": "end" });
+    }
+  }
+  for (let km = 0; km <= kmMax; km += 10) {
+    svgText(root, x(km), bottom + 16, whole.format(km), { class: "tick", "text-anchor": "middle" });
+  }
+  svg("line", { x1: left, x2: width - right, y1: bottom, y2: bottom, stroke: AXIS, "stroke-width": 1 }, root);
+  svgText(root, left + (width - left - right) / 2, bottom + 36, t("distanceAxis"), { class: "secondary", "text-anchor": "middle" });
+  svgText(root, 12, top + plotHeight / 2, t("distanceRateAxis"),
+    { class: "secondary", "text-anchor": "middle", transform: `rotate(-90 12 ${top + plotHeight / 2})` });
+  svgText(root, left - 6, stripTop + stripHeight / 2 + 4, t("distanceNone"), { class: "secondary", "text-anchor": "end" });
+
+  // Where Paris ends: its farthest arrondissement centre.
+  const parisEdge = Math.max(...Object.entries(data.commune_lonlat)
+    .filter(([code]) => code.startsWith("751")).map(([, lonLat]) => kmBetween(lonLat, centre)));
+  svg("line", { x1: x(parisEdge), x2: x(parisEdge), y1: top, y2: bottom, stroke: "#191919", "stroke-width": 1, "stroke-dasharray": "3 3" }, root);
+  svgText(root, x(parisEdge) - 4, top + 10, t("distanceParis"), { "text-anchor": "end" });
+
+  // Cities with no disruption, in a strip under the plot; the jitter is fixed per city.
+  for (const city of none) {
+    const jitter = ((parseInt(city.code, 36) * 9301 + 49297) % 233280) / 233280;
+    svg("circle", { cx: x(city.km), cy: stripTop + 6 + jitter * (stripHeight - 12), r: Math.max(1.5, radius(city.buses) * 0.6), fill: MUTED }, root);
+  }
+
+  // Cities with disruptions: the isolated reason's on top, in colour; the rest grey.
+  const lit = city => !state.reason || city.main === state.reason;
+  const drawn = [...cities].sort((a, b) => (lit(a) - lit(b)) || (b.buses - a.buses));
+  for (const city of drawn) {
+    const dot = svg("circle", {
+      cx: x(city.km), cy: y(city.rate), r: radius(city.buses),
+      fill: lit(city) ? REASON_COLORS[city.main] || MUTED : MUTED,
+      "fill-opacity": lit(city) ? 0.8 : 0.7, stroke: "#ffffff", "stroke-width": 1, class: "mark",
+    }, root);
+    const tip = {
+      head: communeLabel(city.code),
+      rows: [
+        { value: oneDecimal.format(city.rate), label: t("per100") },
+        { value: whole.format(city.disruptions), label: t("disruptions").toLowerCase() },
+        { value: whole.format(city.buses), label: t("buses").toLowerCase() },
+        ...reasons.filter(r => city.counts.get(r)).map(r => ({ color: REASON_COLORS[r], value: whole.format(city.counts.get(r)), label: label(r) })),
+      ],
+      foot: t("distanceKm", { km: oneDecimal.format(city.km) }),
+    };
+    dot.addEventListener("pointermove", event => showTip(event, tip));
+    dot.addEventListener("pointerleave", hideTip);
+  }
+
+  // The city picked in the filters, ringed.
+  const picked = state.commune && cities.find(city => city.code === state.commune);
+  if (picked) {
+    const [cx, cy] = [x(picked.km), y(picked.rate)];
+    svg("circle", { cx, cy, r: radius(picked.buses) + 3, fill: "none", stroke: "#191919", "stroke-width": 2 }, root);
+    svgText(root, cx + radius(picked.buses) + 6, cy - 6, data.communes[picked.code], { class: "halo", "font-weight": 600 });
+  }
+
+  // Spearman's ρ between distance and rate, on the coloured cities with enough buses
+  // (a city with a handful of buses gets a huge rate from a single message).
+  const counted = cities.filter(city => lit(city) && city.buses >= MIN_BUSES_RANKED);
+  const rho = spearman(counted.map(c => c.km), counted.map(c => c.rate));
+  const boxX = width - right - 8;
+  if (rho === null) {
+    svgText(root, boxX, top + 14, t("distanceRhoNone", { min: MIN_BUSES_RANKED }), { class: "distance-rho-foot", "text-anchor": "end" });
+  } else {
+    const rhoText = new Intl.NumberFormat(t("locale"), { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: "exceptZero" }).format(rho);
+    svgText(root, boxX, top + 16, t("distanceRho", { rho: rhoText }), { class: "distance-rho", "text-anchor": "end" });
+    svgText(root, boxX, top + 32, t("distanceRhoFoot", { n: whole.format(counted.length), min: MIN_BUSES_RANKED, reason: state.reason }),
+      { class: "distance-rho-foot", "text-anchor": "end" });
+  }
+  container.replaceChildren(root);
+}
+
 const MAP_SIGMA = 2; // km: how far a city's numbers spread to its neighbours
 const MAP_TILT = 0.55; // 1 would be the ground seen from straight above
 const MAP_PEAKS_LABELLED = 6;
@@ -878,23 +1082,31 @@ function renderMap(inRange) {
   for (const { ring } of shapes) svg("path", { d: path(ring), fill: "#f4f5f7", stroke: "#c8cbd2", "stroke-width": 1, "stroke-linejoin": "round" }, root);
 
   // Spikes, back to front so the nearer ones stand in front.
-  const spikes = [...places].sort((a, b) => b.y - a.y);
+  // With a city selected, its spike alone keeps its colour and is drawn last.
+  const selected = state.commune && places.find(p => p.code === state.commune);
+  const spikes = [...places].sort((a, b) => (a === selected) - (b === selected) || b.y - a.y);
   const marks = svg("g", {}, root);
   for (const place of spikes) {
     const x = sx(place.x), y = sy(place.y), h = lift(place.value);
     const share = place.value / (top || 1);
+    const dimmed = selected && place !== selected;
     if (h < 2) {
-      svg("circle", { cx: x, cy: y, r: 1.1, fill: "#e8a6b1" }, marks);
+      svg("circle", { cx: x, cy: y, r: 1.1, fill: dimmed ? "#dcdcdc" : "#e8a6b1" }, marks);
       continue;
     }
-    const half = 1.6 + 1.4 * share;
+    const half = (1.6 + 1.4 * share) * (place === selected ? 1.6 : 1);
     const d = `M${(x - half).toFixed(1)},${y.toFixed(1)}L${x.toFixed(1)},${(y - h).toFixed(1)}L${(x + half).toFixed(1)},${y.toFixed(1)}Z`;
-    svg("path", { d, fill: `url(#spike-${Math.min(BANDS - 1, Math.floor(share * BANDS))})` }, marks);
+    svg("path", dimmed ? { d, fill: "#c9c9c9", "fill-opacity": 0.7 }
+      : { d, fill: `url(#spike-${Math.min(BANDS - 1, Math.floor(share * BANDS))})` }, marks);
   }
 
   // Labels on the highest spikes, one per 10 km, and Paris for bearings.
   const labels = [];
-  for (const place of [...places].sort((a, b) => b.value - a.value)) {
+  if (selected) {
+    const name = `${data.communes[selected.code].toUpperCase()} · ${oneDecimal.format(selected.value)}`;
+    labels.push({ x: sx(selected.x), y: sy(selected.y) - lift(selected.value), half: 0, name, place: selected });
+  }
+  for (const place of selected ? [] : [...places].sort((a, b) => b.value - a.value)) {
     if (labels.length === MAP_PEAKS_LABELLED) break;
     const name = data.communes[place.code].toUpperCase();
     const x = sx(place.x), y = sy(place.y) - lift(place.value);
@@ -911,7 +1123,6 @@ function renderMap(inRange) {
     svg("line", { x1: x, y1: y - 3, x2: x, y2: y - 14, stroke: "#191919", "stroke-width": 1, opacity: 0.5 }, root);
     svgText(root, x, y - 18, name, { "text-anchor": "middle", class: "relief-label halo" });
   }
-  const selected = state.commune && places.find(p => p.code === state.commune);
   if (selected) svg("circle", { cx: sx(selected.x), cy: sy(selected.y), r: 6, fill: "none", stroke: "#191919", "stroke-width": 2 }, root);
 
   // Scale: from the ground to the highest spike.
@@ -948,7 +1159,8 @@ function renderMap(inRange) {
   root.addEventListener("pointerleave", hideTip);
   root.addEventListener("click", event => {
     const place = nearest(event);
-    if (place) setFilters({ commune: place.code, department: "" });
+    // Clicking the selected city again clears the selection.
+    if (place) setFilters({ commune: place.code === state.commune ? "" : place.code, department: "" });
   });
   container.replaceChildren(root);
 }
@@ -977,6 +1189,7 @@ function render() {
   renderCancelCompanies(inRange, range);
   renderOperators(inRange);
   renderList(slice);
+  renderDistance(inRange);
   renderMap(inRange);
   writeHash();
 }

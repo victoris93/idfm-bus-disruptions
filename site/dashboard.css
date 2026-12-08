@@ -508,3 +508,23 @@ html[lang="fr"] .card::after { content: "Source : Île-de-France Mobilités (PRI
 .filters .filter:has(.combo) { flex: 1 1 180px; }
 .filters .combo,
 .filters .combo.wide { width: 100%; }
+
+/* The distance scatter: its legend is a row of buttons that isolate a reason. */
+.reason-legend button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px 2px 4px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.reason-legend button:hover { border-color: var(--border, #d8d8d8); }
+.reason-legend button[aria-pressed="true"] { border-color: #191919; color: #191919; }
+.reason-legend.isolating button[aria-pressed="false"] { opacity: 0.45; }
+.reason-legend i { border-radius: 50%; }
+.distance-rho { font-size: 15px; font-weight: 700; fill: #191919; }
+.distance-rho-foot { font-size: 11px; fill: #666; }
