@@ -105,9 +105,10 @@ REASON_PATTERNS = {
     "Operating problems (staff, vehicles)": (
         r"exploitation|personnel|effectif|conducteur|panne|technique|véhicule|matériel"
     ),
-    "Demonstration": r"manifestation",
-    "Events, markets, festivities": (
-        r"marché(?! international)|brocante|braderie|fête|noël|illumination|festiv"
+    # RATP writes "Raison : manifestation" for protests and for markets, fairs and
+    # sports events alike, so they share one reason.
+    "Events, markets, demonstrations": (
+        r"manifestation|marché(?! international)|brocante|braderie|fête|noël|illumination|festiv"
         r"|événement|évènement|cérémonie|commémoration|défilé|course à pied|marathon"
         r"|salon"
     ),
