@@ -1,7 +1,6 @@
 # Every 30 minutes: one PRIM snapshot, saved to Google Drive, added to the history, and
 # the dashboard rebuilt and published. Started from outside (cron-job.org calls GitHub's
 # API at :00 and :30), because GitHub's own timer runs late or skips runs when busy.
-# See migration_guide.md.
 name: Collect
 
 on:

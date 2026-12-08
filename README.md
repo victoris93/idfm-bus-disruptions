@@ -35,13 +35,12 @@ workflow downloads the history from Google Drive, takes one PRIM snapshot, saves
 Drive, adds it to the history, saves that too, and publishes the dashboard to GitHub
 Pages. A second workflow, **Refresh bus counts**, downloads IDFM's new timetables once a
 month and recounts the buses. No machine of yours needs to be on. The Drive sign-in lasts 7 days (its Google app stays in "Testing"):
-run `./renew_drive_token.sh` once a week. Setting this up from
-scratch is described in [migration_guide.md](migration_guide.md).
+run `./renew_drive_token.sh` once a week.
 
 ## Working on a laptop
 
 You need [uv](https://docs.astral.sh/uv/), [rclone](https://rclone.org) connected to the
-Drive (`gdrive:` remote, see the migration guide) and, to take snapshots yourself, a free
+Drive (a `gdrive:` remote with the `drive.file` scope) and, to take snapshots yourself, a free
 PRIM API key (create an account on PRIM, then generate a key in your developer space).
 
 ```bash

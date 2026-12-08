@@ -7,8 +7,8 @@
   --grid: #e7e7e7;
   --axis: #c2c2c2;
   --border: rgba(11, 11, 11, 0.10);
-  --accent: #257de0;
-  --wash: rgba(37, 125, 224, 0.08);
+  --accent: #e0294a;
+  --wash: rgba(224, 41, 74, 0.08);
 }
 
 * { box-sizing: border-box; }
@@ -28,7 +28,7 @@ main {
   padding: 32px 24px 48px;
 }
 
-a { color: #1b64be; }
+a { color: #b81a38; }
 
 h1 {
   margin: 0 0 6px;
@@ -102,7 +102,7 @@ h2 {
 
 .combo input::placeholder { color: var(--text-primary); }
 .combo input:focus::placeholder { color: var(--text-secondary); }
-.combo input:focus { outline: 2px solid #257de0; outline-offset: -1px; }
+.combo input:focus { outline: 2px solid #e0294a; outline-offset: -1px; }
 
 .combo-list {
   position: absolute;
@@ -167,7 +167,7 @@ h2 {
   padding: 0;
   border: 0;
   background: none;
-  color: #1b64be;
+  color: #b81a38;
   font: inherit;
   cursor: pointer;
 }
@@ -308,7 +308,7 @@ h2 {
 .chart .mark { cursor: pointer; }
 .chart .mark:hover,
 .chart .mark:focus-visible { filter: brightness(1.12); outline: none; }
-.chart .row:focus-visible { outline: 2px solid #257de0; outline-offset: 2px; }
+.chart .row:focus-visible { outline: 2px solid #e0294a; outline-offset: 2px; }
 .chart .dimmed { opacity: 0.3; }
 
 .empty {
@@ -348,7 +348,15 @@ h2 {
 .data-table td.number { text-align: right; font-variant-numeric: tabular-nums; }
 .data-table th.number { text-align: right; }
 .data-table td.nowrap { white-space: nowrap; }
-#list td:first-child { min-width: 64px; max-width: 220px; }
+#list td:first-child { min-width: 48px; max-width: 160px; }
+#list .list-sub { margin-top: 3px; color: var(--text-secondary); font-size: 12px; }
+#list .type-key {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 2px;
+}
 
 .card-head input[type="search"] {
   width: 260px;
@@ -413,8 +421,11 @@ h2 {
 .method ul { padding-left: 18px; }
 .method li { margin-bottom: 4px; }
 
-@media (max-width: 900px) {
+@media (max-width: 1100px) {
   .grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 900px) {
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   main { padding: 20px 14px 40px; }
 }

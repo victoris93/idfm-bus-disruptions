@@ -2,7 +2,7 @@
 # Sign rclone in to Google Drive again and give the new sign-in to the workflows.
 # The Google app behind it stays in "Testing", where Google ends each sign-in after
 # 7 days: run this once a week (the runs fail with "invalid_grant" when it is late).
-# Needs rclone's "gdrive" remote and gh signed in (see migration_guide.md).
+# Needs rclone's "gdrive" remote and gh signed in.
 set -euo pipefail
 repo="victoris93/idfm-bus-disruptions"
 cd "$(dirname "$0")"

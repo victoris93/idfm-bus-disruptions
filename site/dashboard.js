@@ -5,10 +5,10 @@
 "use strict";
 
 // Reference palette, slots 1-5 in order, gray for "Other": coloured by data.types order.
-const TYPE_COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#a3a3a3"];
-const RANKING_COLOR = "#257de0";
+const TYPE_COLORS = ["#e0294a", "#ff7a1a", "#00b8a0", "#f5b800", "#9b5cf0", "#9e9e9e"];
+const RANKING_COLOR = "#e0294a";
 // Sequential blue ramp, from "none" (the surface) to "all".
-const SEQUENTIAL = ["#ffffff", "#cce3fd", "#9dc8f7", "#6aabf1", "#338ced", "#2370cd", "#1757ac", "#0e3d7e"];
+const SEQUENTIAL = ["#ffffff", "#ffe0e4", "#ffbcc4", "#ff8f9d", "#ff5c70", "#e0294a", "#b81a38", "#850f27"];
 const GRID = "#e7e7e7";
 const AXIS = "#c2c2c2";
 const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
@@ -16,7 +16,7 @@ const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
 const MIN_BUSES_RANKED = 20;
 const OPERATORS_SHOWN = 20;
 const LIST_PAGE = 100;
-const HEATMAP_MIN_WIDTH = 680; // narrower screens scroll the heatmap sideways
+const HEATMAP_MIN_WIDTH = 460; // narrower screens scroll the heatmap sideways
 const LINES_LISTED = 6; // a network-wide message can name a hundred lines
 const FULL_DAY_SNAPSHOTS = 48;
 const PERIODS = ["all", "30", "7", "1"];
@@ -68,11 +68,11 @@ function truncate(text, maxWidth) {
   return cut + "…";
 }
 
-function wrap(text, maxWidth) {
+function wrap(text, maxWidth, size = 12) {
   const lines = [];
   for (const word of text.split(" ")) {
     const last = lines[lines.length - 1];
-    if (last !== undefined && textWidth(`${last} ${word}`) <= maxWidth) lines[lines.length - 1] = `${last} ${word}`;
+    if (last !== undefined && textWidth(`${last} ${word}`, size) <= maxWidth) lines[lines.length - 1] = `${last} ${word}`;
     else lines.push(word);
   }
   return lines;
@@ -467,14 +467,31 @@ function renderReasons(inRange, companyOrder) {
   const labelWidth = Math.min(Math.max(...rows.map(r => textWidth(`${r.label} (${r.group.total})`, 12, r.key ? 400 : 600))) + 16, width * 0.3);
   const cellWidth = (width - labelWidth) / data.reasons.length;
   const cellHeight = 30;
-  const headers = data.reasons.map(r => wrap(label(r), cellWidth - 8));
-  const headerHeight = Math.max(...headers.map(h => h.length)) * 15 + 8;
+  // Column headers shrink (down to 11px) until their longest word fits the column; a
+  // word still too long is split with a hyphen.
+  const headerRoom = cellWidth - 10;
+  const longestWord = size => Math.max(...data.reasons.flatMap(r => label(r).split(" ").map(word => textWidth(word, size))));
+  let headerSize = 12;
+  while (headerSize > 11 && longestWord(headerSize) > headerRoom) headerSize -= 1;
+  const lineHeight = headerSize + 3;
+  const hyphenate = line => {
+    const parts = [];
+    while (textWidth(line, headerSize) > headerRoom && line.length > 5) {
+      let cut = line.length - 3;
+      while (cut > 2 && textWidth(`${line.slice(0, cut)}-`, headerSize) > headerRoom) cut -= 1;
+      parts.push(`${line.slice(0, cut)}-`);
+      line = line.slice(cut);
+    }
+    return [...parts, line];
+  };
+  const headers = data.reasons.map(r => wrap(label(r), headerRoom, headerSize).flatMap(hyphenate));
+  const headerHeight = Math.max(...headers.map(h => h.length)) * lineHeight + 8;
   const legendTop = headerHeight + rows.length * cellHeight + 14;
   const root = svg("svg", { width, height: legendTop + 30, role: "img", "aria-label": t("reasonsAria") });
 
   headers.forEach((lines, c) => {
     lines.forEach((line, l) => {
-      svgText(root, labelWidth + (c + 0.5) * cellWidth, headerHeight - 8 - (lines.length - 1 - l) * 15, line, { class: "secondary", "text-anchor": "middle" });
+      svgText(root, labelWidth + (c + 0.5) * cellWidth, headerHeight - 8 - (lines.length - 1 - l) * lineHeight, line, { class: "secondary", "text-anchor": "middle", style: `font-size:${headerSize}px` });
     });
   });
   rows.forEach((row, r) => {
@@ -654,13 +671,19 @@ function renderList(slice) {
   const body = document.querySelector("#list tbody");
   body.replaceChildren(...rows.slice(0, state.listShown).map(row => {
     const tr = element("tr");
-    const typeCell = element("td", "nowrap");
-    const key = element("i");
-    key.style.cssText = `display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px;background:${TYPE_COLORS[row.d.typeIndex]}`;
-    typeCell.append(key, label(row.d.type));
+    // Title, then type and reason on a second, quieter line.
     const title = row.d.messages > 1 ? `${row.d.title} (${t("messages", { n: row.d.messages })})` : row.d.title;
-    tr.append(element("td", "", row.lines), element("td", "", title), typeCell, element("td", "", label(row.d.reason)),
-      element("td", "", row.operators), element("td", "nowrap", stampLabel(row.d.first_seen)), element("td", "nowrap", stampLabel(row.d.last_seen)));
+    const key = element("i", "type-key");
+    key.style.background = TYPE_COLORS[row.d.typeIndex];
+    const sub = element("div", "list-sub");
+    sub.append(key, `${label(row.d.type)} · ${label(row.d.reason)}`);
+    const message = element("td", "", title);
+    message.append(sub);
+    const first = stampLabel(row.d.first_seen);
+    const last = stampLabel(row.d.last_seen);
+    const seen = element("td", "nowrap", first);
+    if (last !== first) seen.append(element("div", "list-sub", `→ ${last}`));
+    tr.append(element("td", "", row.lines), message, element("td", "", row.operators), seen);
     return tr;
   }));
   document.getElementById("list-note").textContent = t("listNote", { n: whole.format(rows.length), count: rows.length, query });
