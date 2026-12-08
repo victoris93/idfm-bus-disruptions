@@ -92,10 +92,12 @@ const STRINGS = {
     stamp: v => `${v.day}, ${v.time}`,
     mapTitle: "Disruptions per 100 buses, across Île-de-France",
     mapNote: v =>
-      `The higher the ground, the more disruptions per 100 buses on the lines serving the area (averaged over about 3 km). ` +
-      `The highest point is ${v.peak} per 100 buses. Period and company filters apply; click a place to filter its city.`,
+      `Each spike is a city, as tall as the disruptions per 100 buses on the lines serving it and its neighbours (within about 2 km). ` +
+      `The highest reaches ${v.peak}. Period and company filters apply; click a spike to filter its city.`,
     mapAria: "Relief map of disruptions per 100 buses across Île-de-France",
     mapTip: v => `${v.disruptions} disruptions, ${v.buses} buses in service`,
+    mapOwnRate: "per 100 buses in the city",
+    mapAroundRate: "per 100 buses around it (spike)",
     mapTableNote: v => `Cities with at least ${v.min} buses in service`,
   },
   fr: {
@@ -184,10 +186,12 @@ const STRINGS = {
     stamp: v => `${v.day} à ${v.time}`,
     mapTitle: "Perturbations pour 100 bus, sur toute l'Île-de-France",
     mapNote: v =>
-      `Plus le relief est haut, plus il y a de perturbations pour 100 bus sur les lignes qui desservent le secteur (moyenne sur 3 km environ). ` +
-      `Le point culminant est à ${v.peak} pour 100 bus. Les filtres de période et de groupe s'appliquent ; cliquez sur un lieu pour filtrer sa commune.`,
+      `Chaque pic est une commune, aussi haut que le nombre de perturbations pour 100 bus sur les lignes qui la desservent, elle et ses voisines (à 2 km environ). ` +
+      `Le plus haut atteint ${v.peak}. Les filtres de période et de groupe s'appliquent ; cliquez sur un pic pour filtrer sa commune.`,
     mapAria: "Carte en relief des perturbations pour 100 bus en Île-de-France",
     mapTip: v => `${v.disruptions} perturbations, ${v.buses} bus en service`,
+    mapOwnRate: "pour 100 bus dans la commune",
+    mapAroundRate: "pour 100 bus autour (pic)",
     mapTableNote: v => `Communes ayant au moins ${v.min} bus en service`,
   },
 };
