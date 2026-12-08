@@ -25,8 +25,8 @@ PRIM, then generate a key in your developer space).
 ```bash
 echo "PRIM_API_KEY=<your key>" > .env      # git-ignored
 uv sync
-uv run fetch_prim_data.py      # line referential + GTFS (once) and one snapshot
-uv run count_buses.py          # buses in service per line, from the GTFS (once)
+uv run fetch_prim_data.py      # line referential, stop list, GTFS (once) and one snapshot
+uv run count_buses.py          # bus trips and line départements, from the GTFS (once)
 uv run plot_perturbations.py   # -> data/prim_traffic_panel.png
 ```
 
@@ -48,8 +48,10 @@ folder, for example a synced drive:
 |---|---|
 | `raw/snapshots/disruptions_<UTC time>.json.gz` | one PRIM `disruptions_bulk` response (~200 kB) |
 | `raw/referentiel_des_lignes.csv` | IDFM line referential: line id → operating company |
+| `raw/arrets.csv` | IDFM stop list: stop id → INSEE commune code |
 | `raw/IDFM-gtfs.zip` | IDFM timetables (GTFS), used to count buses |
 | `bus_trip_spans.parquet` | start and end of every bus trip on Tue 8 Dec 2026 |
+| `bus_line_departments.parquet` | the département of each bus line |
 | `prim_traffic_panel.png` | the panel |
 
 ## How the panel is computed
@@ -61,6 +63,9 @@ folder, for example a synced drive:
 - **Company**: the `operatorname` of the line in IDFM's line referential, grouped by the
   start of the name (Transdev, Keolis, RATP Cap, RD = RATP Dev, Francilité, the rest as
   "Other operators"). The ranking on the right keeps the local operating companies.
+- **Département**: each line counts in the département holding most of the stops it
+  serves (INSEE code from IDFM's stop list); the 3 lines mainly outside Île-de-France are
+  left out of that chart.
 - **Buses**: the most bus trips in progress at the same minute on Tue 8 Dec 2026, from
   the GTFS. Buses waiting at a terminus are not counted, so this is a little below the
   fleet.
@@ -84,4 +89,5 @@ folder, for example a synced drive:
 
 - PRIM, [Messages info trafic – requête globale](https://prim.iledefrance-mobilites.fr/en/apis/idfm-disruptions_bulk) (`disruptions_bulk`)
 - IDFM open data, [Référentiel des lignes](https://data.iledefrance-mobilites.fr/explore/dataset/referentiel-des-lignes/)
+- IDFM open data, [Arrêts](https://data.iledefrance-mobilites.fr/explore/dataset/arrets/)
 - IDFM open data, [Offre horaires TC (GTFS)](https://data.iledefrance-mobilites.fr/explore/dataset/offre-horaires-tc-gtfs-idfm/)

@@ -4,8 +4,8 @@ PRIM's disruption feed (``disruptions_bulk``) only lists what is live or announc
 now: disruptions that ended are gone, and PRIM keeps no history (its Navitia endpoints
 neither, even with ``since``/``until``). Each run therefore saves one gzipped,
 timestamped snapshot under ``data/raw/snapshots/``; ``update_data.sh`` runs it every
-30 minutes, so the trend plot fills in as days pass. The line referential and the GTFS
-are downloaded once.
+30 minutes, so the trend plot fills in as days pass. The line referential, the stop list
+and the GTFS are downloaded once.
 
 Run from the repository root::
 
@@ -23,7 +23,7 @@ from pathlib import Path
 import requests
 from loguru import logger
 
-from data_paths import GTFS_ZIP, REFERENTIEL, REPO_ROOT, SNAPSHOT_DIR
+from data_paths import GTFS_ZIP, REFERENTIEL, REPO_ROOT, SNAPSHOT_DIR, STOPS
 
 DISRUPTIONS_URL = (
     "https://prim.iledefrance-mobilites.fr/marketplace/disruptions_bulk/disruptions/v2"
@@ -34,6 +34,7 @@ IDFM_OPENDATA = (
 STATIC_SOURCES = {
     REFERENTIEL: f"{IDFM_OPENDATA}/referentiel-des-lignes/exports/csv?delimiter=%3B",
     GTFS_ZIP: "https://eu.ftp.opendatasoft.com/stif/GTFS/IDFM-gtfs.zip",
+    STOPS: f"{IDFM_OPENDATA}/arrets/exports/csv?delimiter=%3B",
 }
 
 

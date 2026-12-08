@@ -7,6 +7,8 @@ draws one panel, ``data/prim_traffic_panel.png``:
   cancelled departures, ...);
 - which reasons the messages give, per company;
 - the same rate for every operating company (the local subsidiaries);
+- the same rate per département, each line counted in the département holding most
+  of its stops;
 - once the snapshots cover two days or more: disruptions per day, by type and per
   company.
 
@@ -33,7 +35,13 @@ from loguru import logger
 from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.gridspec import GridSpec
 
-from data_paths import BUS_TRIP_SPANS, PANEL, REFERENTIEL, SNAPSHOT_DIR
+from data_paths import (
+    BUS_TRIP_SPANS,
+    LINE_DEPARTMENTS,
+    PANEL,
+    REFERENTIEL,
+    SNAPSHOT_DIR,
+)
 
 REFERENCE_DAY = "Tue 8 Dec 2026"  # the day count_buses.py reads from the GTFS
 MIN_BUSES_RANKED = 20  # smaller operating companies are left out of the ranking
@@ -50,6 +58,18 @@ COMPANY_PREFIXES = [
     ("SNCF", "SNCF"),
 ]
 OTHER_COMPANY = "Other operators"
+
+# Lines mainly outside Île-de-France (3 of 1,947) are left out of the département plot.
+DEPARTMENT_NAMES = {
+    "75": "75 Paris",
+    "77": "77 Seine-et-Marne",
+    "78": "78 Yvelines",
+    "91": "91 Essonne",
+    "92": "92 Hauts-de-Seine",
+    "93": "93 Seine-Saint-Denis",
+    "94": "94 Val-de-Marne",
+    "95": "95 Val-d'Oise",
+}
 
 # A message matching several types gets the first one.
 TYPE_PATTERNS = {
@@ -248,11 +268,12 @@ def peak_buses(spans: pd.DataFrame, by: str) -> pd.Series:
 def style(ax: plt.Axes, title: str, subtitle: str, grid_axis: str = "x") -> None:
     """Give an axis the panel's light, recessive look and a two-line heading."""
     ax.set_title(title, loc="left", fontsize=15, fontweight="bold", color=TEXT, pad=30)
-    ax.text(
-        0,
-        1.012,
+    ax.annotate(
         subtitle,
-        transform=ax.transAxes,
+        xy=(0, 1),
+        xycoords="axes fraction",
+        xytext=(0, 8),
+        textcoords="offset points",
         fontsize=10.5,
         color=TEXT_SECONDARY,
         va="bottom",
@@ -311,7 +332,14 @@ def plot_rate_by_type(
     ax.set_xlabel(
         "Disruptions per 100 buses in service", color=TEXT_SECONDARY, fontsize=11
     )
-    ax.legend(ncol=3, loc="lower right", frameon=False, fontsize=10, labelcolor=TEXT)
+    ax.legend(
+        ncol=3,
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.1),
+        frameon=False,
+        fontsize=10,
+        labelcolor=TEXT,
+    )
     return order
 
 
@@ -411,7 +439,7 @@ def plot_trend_by_type(ax: plt.Axes, daily: pd.DataFrame) -> None:
                 markersize=5,
                 label=name,
             )
-    ax.xaxis.set_major_locator(mdates.AutoDateLocator(minticks=3, maxticks=12))
+    ax.xaxis.set_major_locator(mdates.DayLocator(interval=max(1, len(per_day) // 12)))
     ax.xaxis.set_major_formatter(mdates.DateFormatter("%d %b"))
     ax.set_ylabel("Disruptions live that day", color=TEXT_SECONDARY, fontsize=11)
     ax.legend(ncol=2, frameon=False, fontsize=10, labelcolor=TEXT)
@@ -454,12 +482,17 @@ def main() -> None:
     bus_lines = referentiel[referentiel.transportmode == "bus"][
         ["id_line", "operatorname"]
     ]
+    bus_lines = bus_lines.merge(
+        pd.read_parquet(LINE_DEPARTMENTS), on="id_line", how="left"
+    )
     bus_lines["company"] = bus_lines.operatorname.map(company_of)
+    bus_lines["department"] = bus_lines.department.map(DEPARTMENT_NAMES)
     links = links.merge(bus_lines, on="id_line")
 
     spans = pd.read_parquet(BUS_TRIP_SPANS).dropna().merge(bus_lines, on="id_line")
     buses_per_company = peak_buses(spans, "company")
     buses_per_operator = peak_buses(spans, "operatorname")
+    buses_per_department = peak_buses(spans, "department")
 
     latest = all_disruptions.sort_values("taken").drop_duplicates(
         "disruption_id", keep="last"
@@ -472,6 +505,15 @@ def main() -> None:
         .size()
         .reindex(buses_per_company.index, fill_value=0)
     )
+    per_department = on_bus.drop_duplicates(["disruption_id", "department"])
+    department_counts = (
+        per_department.groupby(["department", "type"]).size().unstack(fill_value=0)
+    )
+    department_total = (
+        per_department.groupby("department")
+        .size()
+        .reindex(buses_per_department.index, fill_value=0)
+    )
     distinct = on_bus.drop_duplicates("disruption_id")
     logger.info(f"{len(distinct)} disruptions on bus lines, by type:")
     logger.info(distinct.type.value_counts())
@@ -481,16 +523,16 @@ def main() -> None:
     daily = daily_counts(all_disruptions, links)
     has_trend = daily.day.nunique() >= 2
 
-    height = 30 if has_trend else 22
+    height = 37 if has_trend else 29
     fig = plt.figure(figsize=(26, height), facecolor="white")
     grid = GridSpec(
-        3 if has_trend else 2,
+        4 if has_trend else 3,
         2,
         figure=fig,
         width_ratios=[1.25, 1],
         top=1 - 2.4 / height,
-        height_ratios=[1, 1.05, 0.8] if has_trend else [1, 1.05],
-        hspace=0.32,
+        height_ratios=[1, 1.05, 0.85, 0.8] if has_trend else [1, 1.05, 0.85],
+        hspace=0.4,
         wspace=0.42,
     )
     window = (
@@ -559,7 +601,18 @@ def main() -> None:
         grid_axis="",
     )
 
-    ax_rank = fig.add_subplot(grid[0:2, 1])
+    ax_department = fig.add_subplot(grid[2, 0])
+    plot_rate_by_type(
+        ax_department, department_counts, buses_per_department, department_total
+    )
+    style(
+        ax_department,
+        "Disruptions per 100 buses, by département",
+        "Each line counts in the département holding most of its stops; "
+        "bar = all types, number = its total",
+    )
+
+    ax_rank = fig.add_subplot(grid[0:3, 1])
     operators = (
         on_bus.drop_duplicates(["disruption_id", "operatorname"])
         .groupby("operatorname")
@@ -579,15 +632,16 @@ def main() -> None:
     )
 
     if has_trend:
-        ax_daily = fig.add_subplot(grid[2, 0])
+        ax_daily = fig.add_subplot(grid[3, 0])
         plot_trend_by_type(ax_daily, daily)
         style(
             ax_daily,
             "Disruptions live each day, by type",
-            "All bus companies; a disruption counts on each day it was live and seen",
+            "All bus companies; a disruption counts on each day it was live and seen; "
+            "the last day is still filling in",
             grid_axis="y",
         )
-        ax_heat = fig.add_subplot(grid[2, 1])
+        ax_heat = fig.add_subplot(grid[3, 1])
         plot_trend_by_company(ax_heat, daily, buses_per_company, order)
         style(
             ax_heat,

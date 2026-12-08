@@ -1,15 +1,19 @@
-"""Time span of every bus trip scheduled on one school weekday, from the IDFM GTFS.
+"""Bus trips and line départements for one school weekday, from the IDFM GTFS.
 
-The plot script turns these spans into "buses in service at the morning peak" for each
-operating company: a trip in progress needs one bus, so the largest number of trips in
-progress at once is the number of buses the company has on the road. It undercounts the
-fleet a little (buses resting at a terminus and spares are not on a trip).
+The plot script turns the trip spans into "buses in service at the morning peak" for
+each operating company: a trip in progress needs one bus, so the largest number of trips
+in progress at once is the number of buses the company has on the road. It undercounts
+the fleet a little (buses resting at a terminus and spares are not on a trip).
+
+Each line is also given one département: the one holding most of the stops it serves
+that day, read from the INSEE commune code of IDFM's stop list.
 
 Run after ``fetch_prim_data.py``::
 
     uv run count_buses.py
 
-Writes ``data/bus_trip_spans.parquet`` (id_line, start_s, end_s).
+Writes ``data/bus_trip_spans.parquet`` (id_line, start_s, end_s) and
+``data/bus_line_departments.parquet`` (id_line, department).
 """
 
 import zipfile
@@ -18,7 +22,7 @@ import pandas as pd
 from loguru import logger
 
 from data_paths import BUS_TRIP_SPANS as OUTPUT
-from data_paths import GTFS_ZIP
+from data_paths import GTFS_ZIP, LINE_DEPARTMENTS, STOPS
 
 # A Tuesday in term time, inside the GTFS validity.
 REFERENCE_DAY = pd.Timestamp("2026-12-08")
@@ -52,7 +56,7 @@ def to_seconds(times: pd.Series) -> pd.Series:
 
 
 def main() -> None:
-    """Write the start and end time of every bus trip running on REFERENCE_DAY."""
+    """Write the bus trips running on REFERENCE_DAY and each bus line's département."""
     with zipfile.ZipFile(GTFS_ZIP) as gtfs:
         routes = pd.read_csv(
             gtfs.open("routes.txt"), usecols=["route_id", "route_type"], dtype=str
@@ -69,7 +73,7 @@ def main() -> None:
 
         stop_times = pd.read_csv(
             gtfs.open("stop_times.txt"),
-            usecols=["trip_id", "arrival_time", "departure_time"],
+            usecols=["trip_id", "arrival_time", "departure_time", "stop_id"],
             dtype=str,
             engine="pyarrow",
         )
@@ -86,6 +90,35 @@ def main() -> None:
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     spans[["id_line", "start_s", "end_s"]].to_parquet(OUTPUT, index=False)
     logger.info(f"saved {OUTPUT} ({len(spans)} trips, {spans.id_line.nunique()} lines)")
+
+    stops = pd.read_csv(
+        STOPS,
+        sep=";",
+        usecols=["arrid", "arrpostalregion"],
+        dtype=str,
+        encoding="utf-8-sig",
+    )
+    department_of_stop = stops.set_index("arrid").arrpostalregion.str[:2]
+    served = stop_times[["trip_id", "stop_id"]].merge(
+        trips[["trip_id", "route_id"]], on="trip_id"
+    )
+    served = served.drop_duplicates(["route_id", "stop_id"])
+    served["department"] = served.stop_id.str.removeprefix("IDFM:").map(
+        department_of_stop
+    )
+    logger.info(
+        f"{served.department.isna().mean():.1%} of served stops have no commune"
+    )
+    departments = (
+        served.dropna(subset=["department"])
+        .groupby("route_id")
+        .department.agg(lambda codes: codes.value_counts().index[0])
+        .rename_axis("id_line")
+        .reset_index()
+    )
+    departments["id_line"] = departments.id_line.str.removeprefix("IDFM:")
+    departments.to_parquet(LINE_DEPARTMENTS, index=False)
+    logger.info(f"saved {LINE_DEPARTMENTS} ({len(departments)} lines)")
 
 
 if __name__ == "__main__":
