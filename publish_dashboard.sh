@@ -14,6 +14,10 @@ rm -rf "$site_dir"
 mkdir -p "$site_dir"
 cp site/* "$data_dir/dashboard_data.json" "$site_dir/"
 touch "$site_dir/.nojekyll"
+# Browsers keep the script and style for 10 minutes: name each version of them in the
+# page, so a new page never runs with the previous script.
+version="$(cat site/*.js site/*.css | sha1sum | cut -c1-10)"
+sed -i -E "s/(href|src)=\"(dashboard[a-z_]*\.(css|js))\"/\1=\"\2?v=$version\"/g" "$site_dir/index.html"
 if [[ "${1:-}" == "--no-push" ]]; then
   exit 0
 fi
