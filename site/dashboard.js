@@ -692,6 +692,146 @@ function renderList(slice) {
   more.textContent = t("showMore", { n: Math.min(LIST_PAGE, rows.length - state.listShown) });
 }
 
+// Relief map: each ridge is a west-east line across the region, drawn from north (back)
+// to south (front) and raised by the disruptions per 100 buses around each point.
+const MAP_STEP_X = 1; // km between points along a ridge
+const MAP_STEP_Y = 2; // km between ridges
+const MAP_SIGMA = 3; // km: how far a city's numbers spread
+const MAP_TILT = 0.5; // 1 would be the ground seen from straight above
+const MAP_PEAKS_LABELLED = 5;
+
+function renderMap(inRange) {
+  const card = document.getElementById("card-map");
+  const container = card.querySelector(".chart");
+  const who = whoKey();
+  const filters = whoFilters();
+  // One disruption counts once in each city its lines (those passing the filters) serve.
+  const counts = new Map();
+  for (const disruption of inRange) {
+    const cities = new Set();
+    for (const line of disruption.lineObjects) {
+      if (lineMatches(line, filters)) for (const code of line.communes) cities.add(code);
+    }
+    for (const code of cities) counts.set(code, (counts.get(code) || 0) + 1);
+  }
+  const places = Object.entries(data.commune_xy)
+    .map(([code, [x, y]]) => ({ code, x, y, disruptions: counts.get(code) || 0, buses: buses(who, `m:${code}`) }))
+    .filter(place => place.buses > 0);
+  const ranked = places.filter(place => place.buses >= MIN_BUSES_RANKED)
+    .map(place => ({ ...place, rate: rate(place.disruptions, place.buses) }))
+    .sort((a, b) => b.rate - a.rate);
+  fillTable(card.querySelector(".table-view"),
+    [{ label: t("city") }, { label: t("disruptions"), number: true }, { label: t("buses"), number: true }, { label: t("totalPer100"), number: true }],
+    ranked.map(place => [communeLabel(place.code), whole.format(place.disruptions), whole.format(place.buses), oneDecimal.format(place.rate)]));
+  if (!places.length) {
+    document.getElementById("map-note").textContent = "";
+    return emptyState(container, t("noBuses"));
+  }
+
+  // Disruptions per 100 buses around a point: both counts are summed with weights that
+  // fall off with distance, so a city with few buses cannot make a peak on its own.
+  const reach = 3 * MAP_SIGMA;
+  const around = (x, y) => {
+    let disruptions = 0, busCount = 0, weight = 0;
+    for (const place of places) {
+      const dx = place.x - x, dy = place.y - y;
+      if (Math.abs(dx) > reach || Math.abs(dy) > reach) continue;
+      const w = Math.exp(-(dx * dx + dy * dy) / (2 * MAP_SIGMA * MAP_SIGMA));
+      disruptions += w * place.disruptions;
+      busCount += w * place.buses;
+      weight += w;
+    }
+    return weight > 0.2 && busCount > 0 ? (100 * disruptions) / busCount : null;
+  };
+  const x0 = Math.min(...places.map(p => p.x)) - 4, x1 = Math.max(...places.map(p => p.x)) + 4;
+  const y0 = Math.min(...places.map(p => p.y)) - 4, y1 = Math.max(...places.map(p => p.y)) + 4;
+  const ridges = [];
+  for (let y = y1; y >= y0; y -= MAP_STEP_Y) {
+    const ridge = [];
+    for (let x = x0; x <= x1; x += MAP_STEP_X) ridge.push({ x, value: around(x, y) });
+    ridges.push({ y, points: ridge });
+  }
+  const top = Math.max(...ridges.flatMap(r => r.points.map(p => p.value || 0)));
+  document.getElementById("map-note").textContent = t("mapNote", { peak: oneDecimal.format(top) });
+
+  const width = container.clientWidth;
+  const scale = width / (x1 - x0);
+  const peakHeight = Math.min(220, width * 0.22);
+  const lift = value => (top > 0 && value ? (value / top) * peakHeight : 0);
+  // Room above the back ridge for whatever rises highest, plus a label.
+  const groundDepth = (y1 - y0) * scale * MAP_TILT;
+  const margin = 30 + Math.max(0, ...ridges.flatMap(r => r.points.map(p => lift(p.value) - (y1 - r.y) * scale * MAP_TILT)));
+  const height = margin + groundDepth + 16;
+  const sx = x => (x - x0) * scale;
+  const sy = y => margin + (y1 - y) * scale * MAP_TILT;
+  for (const place of places) place.value = around(place.x, place.y);
+  const root = svg("svg", { width, height, role: "img", "aria-label": t("mapAria") });
+
+  for (const ridge of ridges) {
+    const base = sy(ridge.y);
+    const points = ridge.points.map(p => [sx(p.x), base - lift(p.value), p.value]);
+    // The ground in front hides the ridges behind it.
+    svg("path", {
+      d: `M${points.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join("L")}L${width},${base + 2}L0,${base + 2}Z`,
+      style: "fill: var(--surface-1)", stroke: "none",
+    }, root);
+    // The ridge line, coloured by height, only over land.
+    for (let i = 1; i < points.length; i += 1) {
+      const [xa, ya, va] = points[i - 1], [xb, yb, vb] = points[i];
+      if (va === null || vb === null) continue;
+      const shade = rampColor(0.2 + (0.8 * (va + vb)) / 2 / (top || 1));
+      svg("line", { x1: xa.toFixed(1), y1: ya.toFixed(1), x2: xb.toFixed(1), y2: yb.toFixed(1), stroke: shade.fill, "stroke-width": 1.3, "stroke-linecap": "round" }, root);
+    }
+  }
+
+  // Labels: the cities on the highest ground, one per 10 km, skipping any whose label
+  // would overlap one already placed. Hover or the table gives their numbers.
+  const labels = [];
+  for (const place of places.filter(p => p.buses >= 5).sort((a, b) => b.value - a.value)) {
+    if (labels.length === MAP_PEAKS_LABELLED) break;
+    const name = data.communes[place.code];
+    const x = sx(place.x), y = sy(place.y) - lift(place.value);
+    const half = textWidth(name, 12, 600) / 2 + 6;
+    if (labels.some(l => Math.hypot(l.place.x - place.x, l.place.y - place.y) < 10 || (Math.abs(l.x - x) < l.half + half && Math.abs(l.y - y) < 24))) continue;
+    labels.push({ x, y, half, name, place });
+  }
+  for (const { x, y, name } of labels) {
+    svg("circle", { cx: x, cy: y, r: 3, fill: TYPE_COLORS[0], stroke: "#ffffff", "stroke-width": 1.5 }, root);
+    svgText(root, x, y - 9, name, { "text-anchor": "middle", "font-weight": 600, class: "halo" });
+  }
+  const selected = state.commune && places.find(p => p.code === state.commune);
+  if (selected) {
+    svg("circle", { cx: sx(selected.x), cy: sy(selected.y) - lift(selected.value), r: 6, fill: "none", stroke: "#191919", "stroke-width": 2 }, root);
+  }
+
+  // Hover: the nearest city to the pointer; click: filter on it.
+  const nearest = event => {
+    const box = root.getBoundingClientRect();
+    const px = event.clientX - box.left, py = event.clientY - box.top;
+    let best = null, bestDistance = 24;
+    for (const place of places) {
+      const distance = Math.hypot(sx(place.x) - px, sy(place.y) - lift(place.value) - py);
+      if (distance < bestDistance) [best, bestDistance] = [place, distance];
+    }
+    return best;
+  };
+  root.addEventListener("pointermove", event => {
+    const place = nearest(event);
+    if (!place) return hideTip();
+    showTip(event, {
+      head: communeLabel(place.code),
+      rows: [{ value: oneDecimal.format(rate(place.disruptions, place.buses)), label: t("per100") }],
+      foot: t("mapTip", { disruptions: whole.format(place.disruptions), buses: whole.format(place.buses) }),
+    });
+  });
+  root.addEventListener("pointerleave", hideTip);
+  root.addEventListener("click", event => {
+    const place = nearest(event);
+    if (place) setFilters({ commune: place.code, department: "" });
+  });
+  container.replaceChildren(root);
+}
+
 // ---------- state and wiring ----------
 
 function render() {
@@ -714,6 +854,7 @@ function render() {
   renderReasons(inRange, companyOrder);
   renderOperators(inRange);
   renderList(slice);
+  renderMap(inRange);
   writeHash();
 }
 

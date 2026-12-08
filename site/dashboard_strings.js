@@ -90,6 +90,13 @@ const STRINGS = {
       `${v.n} disruption${v.count === 1 ? "" : "s"} ${v.query ? "match the search" : "in the period and filters"}; latest seen first.`,
     showMore: v => `Show ${v.n} more`,
     stamp: v => `${v.day}, ${v.time}`,
+    mapTitle: "Disruptions per 100 buses, across Île-de-France",
+    mapNote: v =>
+      `The higher the ground, the more disruptions per 100 buses on the lines serving the area (averaged over about 3 km). ` +
+      `The highest point is ${v.peak} per 100 buses. Period and company filters apply; click a place to filter its city.`,
+    mapAria: "Relief map of disruptions per 100 buses across Île-de-France",
+    mapTip: v => `${v.disruptions} disruptions, ${v.buses} buses in service`,
+    mapTableNote: v => `Cities with at least ${v.min} buses in service`,
   },
   fr: {
     locale: "fr-FR",
@@ -175,6 +182,13 @@ const STRINGS = {
       `${v.n} perturbation${v.count === 1 ? "" : "s"} ${v.query ? (v.count === 1 ? "correspond à la recherche" : "correspondent à la recherche") : "sur la période et les filtres"} ; les plus récentes d'abord.`,
     showMore: v => `Afficher ${v.n} de plus`,
     stamp: v => `${v.day} à ${v.time}`,
+    mapTitle: "Perturbations pour 100 bus, sur toute l'Île-de-France",
+    mapNote: v =>
+      `Plus le relief est haut, plus il y a de perturbations pour 100 bus sur les lignes qui desservent le secteur (moyenne sur 3 km environ). ` +
+      `Le point culminant est à ${v.peak} pour 100 bus. Les filtres de période et de groupe s'appliquent ; cliquez sur un lieu pour filtrer sa commune.`,
+    mapAria: "Carte en relief des perturbations pour 100 bus en Île-de-France",
+    mapTip: v => `${v.disruptions} perturbations, ${v.buses} bus en service`,
+    mapTableNote: v => `Communes ayant au moins ${v.min} bus en service`,
   },
 };
 

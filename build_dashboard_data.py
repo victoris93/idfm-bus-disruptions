@@ -321,16 +321,28 @@ def main() -> None:
     stops = pd.read_csv(
         STOPS,
         sep=";",
-        usecols=["arrtown", "arrpostalregion"],
-        dtype=str,
+        usecols=["arrtown", "arrpostalregion", "arrxepsg2154", "arryepsg2154"],
+        dtype={"arrtown": str, "arrpostalregion": str},
         encoding="utf-8-sig",
     )
-    town_of = stops.dropna().drop_duplicates("arrpostalregion")
+    town_of = stops[["arrpostalregion", "arrtown"]].dropna()
+    town_of = town_of.drop_duplicates("arrpostalregion")
     town_of = town_of.set_index("arrpostalregion").arrtown
     communes = {
         code: town_of[code]
         for code in sorted(line_communes.commune.unique())
         if code[:2] in DEPARTMENT_NAMES and code in town_of.index
+    }
+    # Where each commune is on the map: the mean of its stops, in km (Lambert-93).
+    centres = (
+        stops[stops.arrpostalregion.isin(communes)]
+        .groupby("arrpostalregion")[["arrxepsg2154", "arryepsg2154"]]
+        .mean()
+        .div(1000)
+        .round(2)
+    )
+    commune_xy = {
+        code: [row.arrxepsg2154, row.arryepsg2154] for code, row in centres.iterrows()
     }
 
     spans = pd.read_parquet(BUS_TRIP_SPANS).dropna().merge(bus_lines, on="id_line")
@@ -352,6 +364,7 @@ def main() -> None:
             bus_lines[["operatorname", "company"]].drop_duplicates().to_numpy()
         ),
         "communes": communes,
+        "commune_xy": commune_xy,
         "buses": buses_per_group(spans, line_communes),
         "lines": lines,
         "disruptions": disruptions,

@@ -304,6 +304,8 @@ h2 {
 .chart text.secondary { fill: #666666; }
 .chart text.tick { fill: #666666; font-variant-numeric: tabular-nums; }
 .chart text.on-dark { fill: #ffffff; }
+.chart text.halo { paint-order: stroke; stroke: #ffffff; stroke-width: 3px; stroke-linejoin: round; }
+#card-map svg { cursor: pointer; }
 
 .chart .mark { cursor: pointer; }
 .chart .mark:hover,
