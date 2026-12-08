@@ -17,7 +17,7 @@ body {
   margin: 0;
   background: #f9f9f9;
   color: #191919;
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family: "Fira Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 14px;
   line-height: 1.45;
 }
@@ -296,7 +296,7 @@ h2 {
 }
 
 .chart text {
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family: "Fira Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 12px;
   fill: #191919;
 }
@@ -437,3 +437,73 @@ h2 {
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   main { padding: 20px 14px 40px; }
 }
+
+/* House style: news-graphic sections. A black rule opens each section, titles are bold
+   and condensed, a red square marks each title, and a source line closes each chart. */
+body, main { background: #ffffff; }
+.page-header { padding-top: 18px; border-top: 1px solid #191919; }
+h1 {
+  font-family: "Fira Sans Condensed", "Fira Sans", system-ui, sans-serif;
+  font-weight: 700;
+  font-size: 34px;
+}
+h1::before,
+.card h2::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 10px;
+  background: var(--accent);
+  vertical-align: 0.12em;
+}
+h1::before { width: 14px; height: 14px; }
+.subtitle { font-size: 16px; color: #3f3f3f; }
+.tiles { gap: 24px; }
+.tile {
+  padding: 10px 0 0;
+  border: 0;
+  border-top: 1px solid #191919;
+  border-radius: 0;
+  background: transparent;
+}
+.tile-label {
+  font-family: "Fira Sans Condensed", "Fira Sans", system-ui, sans-serif;
+  font-weight: 600;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #191919;
+}
+.tile-value {
+  font-family: "Fira Sans Condensed", "Fira Sans", system-ui, sans-serif;
+  font-weight: 700;
+  color: var(--accent);
+}
+.grid { gap: 40px 32px; }
+.card {
+  padding: 14px 0 0;
+  border: 0;
+  border-top: 1px solid #191919;
+  border-radius: 0;
+  background: transparent;
+}
+.card h2 {
+  font-family: "Fira Sans Condensed", "Fira Sans", system-ui, sans-serif;
+  font-weight: 700;
+  font-size: 20px;
+}
+.card figcaption p,
+.card-head p { font-size: 14px; color: #3f3f3f; }
+.card::after {
+  content: "Source: Île-de-France Mobilités (PRIM)";
+  display: block;
+  margin-top: 10px;
+  font-size: 11px;
+  color: #757575;
+}
+html[lang="fr"] .card::after { content: "Source : Île-de-France Mobilités (PRIM)"; }
+/* The three dropdowns share the row's width left by the period buttons. */
+.filters .filter:has(.combo) { flex: 1 1 180px; }
+.filters .combo,
+.filters .combo.wide { width: 100%; }

@@ -11,7 +11,7 @@ const RANKING_COLOR = "#e0294a";
 const SEQUENTIAL = ["#ffffff", "#ffe0e4", "#ffbcc4", "#ff8f9d", "#ff5c70", "#e0294a", "#b81a38", "#850f27"];
 const GRID = "#e7e7e7";
 const AXIS = "#c2c2c2";
-const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
+const FONT = '"Fira Sans", system-ui, -apple-system, "Segoe UI", sans-serif';
 
 const MIN_BUSES_RANKED = 20;
 const OPERATORS_SHOWN = 20;
