@@ -11,8 +11,9 @@ platform) every 30 minutes and publishes a dashboard from it:
 *The dashboard on 8 Dec 2026, after the first day of snapshots. Road works are left out.*
 
 The dashboard is in English and French (switch at the top right; it opens in French
-for a browser set to French). It filters by period, département and company (click a
-bar to filter too), and every chart has a table view. A filtered view can be shared: the filters live in the
+for a browser set to French). It filters by period, département, city and company or
+operating company, each from a dropdown list you can type into (click a bar to filter
+too), and every chart has a table view. A filtered view can be shared: the filters live in the
 address, for example
 [`#department=78 Yvelines&company=Keolis`](https://victoris93.github.io/idfm-bus-disruptions/#department=78%20Yvelines&company=Keolis),
 or in French, [`#lang=fr`](https://victoris93.github.io/idfm-bus-disruptions/#lang=fr).
@@ -71,14 +72,16 @@ folder, for example a synced drive:
 | `raw/IDFM-gtfs.zip` | IDFM timetables (GTFS), used to count buses |
 | `bus_trip_spans.parquet` | start and end of every bus trip on Tue 8 Dec 2026 |
 | `bus_line_departments.parquet` | the département of each bus line |
+| `bus_line_communes.parquet` | the communes each bus line serves |
 | `dashboard_data.json` | what the dashboard reads (below) |
 | `site/` | the published page |
 
 `dashboard_data.json` holds the disruptions (title, type, reason, lines, first and last
 time seen, and the days they were live as `[first, last]` runs of day numbers counted
-from `first_day`), the bus lines they touch, the snapshots taken each day, and the
-buses in service of every company, département and operating company, alone and crossed
-(keys `company|département|operating company`, `*` for all).
+from `first_day`), the bus lines they touch (with the communes they serve), the communes
+served by bus, the snapshots taken each day, and the buses in service of every
+(who, where) pair, keyed `who|where`: who is `*`, `c:<company>` or
+`o:<operating company>`, where is `*`, `d:<département>` or `m:<INSEE code>`.
 
 ## How the dashboard is computed
 
@@ -98,8 +101,11 @@ buses in service of every company, département and operating company, alone and
 - **Département**: each line counts in the département holding most of the stops it
   serves (INSEE code from IDFM's stop list); the 3 lines mainly outside Île-de-France
   have none.
+- **City**: a city's disruptions and buses are those of the bus lines serving it (one or
+  more of their stops is in the city). Paris is split into its arrondissements.
 - **Buses**: the most bus trips in progress at the same minute on Tue 8 Dec 2026, from
-  the GTFS, computed for each group on its own (two groups do not peak at the same
+  the GTFS, computed for each group (and each group within each city or département) on
+  its own (two groups do not peak at the same
   minute). Buses waiting at a terminus are not counted, so this is a little below the
   fleet. A disruption on several groups' lines counts once in each.
 - **Type and reason**: keyword rules on the message text (`TYPE_PATTERNS` and

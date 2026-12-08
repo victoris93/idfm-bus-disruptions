@@ -5,9 +5,12 @@ writes ``data/dashboard_data.json``:
 
 - every disruption on a bus line, with its type, reason, lines and the days it was
   live;
-- the bus lines those disruptions touch, with their operating company and département;
-- the number of buses in service for every company, operating company and
-  département, alone and crossed, so the dashboard can divide by them under any filter.
+- the bus lines those disruptions touch, with their operating company, département and
+  the communes they serve;
+- the communes served by bus;
+- the number of buses in service for every company or operating company, in all of
+  Île-de-France, in each département and in each commune, so the dashboard can divide
+  by them under any filter.
 
 A "disruption" is one PRIM traffic message with severity BLOQUANTE or PERTURBEE that
 touches a bus line or one of its stops, and is not caused by road works. Its type and
@@ -32,9 +35,11 @@ from count_buses import REFERENCE_DAY
 from data_paths import (
     BUS_TRIP_SPANS,
     DASHBOARD_DATA,
+    LINE_COMMUNES,
     LINE_DEPARTMENTS,
     REFERENTIEL,
     SNAPSHOT_DIR,
+    STOPS,
 )
 
 # Company = the group behind each operating company, by the start of its name.
@@ -129,15 +134,11 @@ EXPLICIT_REASON = re.compile(
     r"|suite (?:à la |à l'|à l’|à |au |aux )([^,.;:]+)"
 )
 
-# Bus counts are kept for these groupings; "*" stands for "all" in the keys.
-BUS_GROUPINGS = [
-    (),
-    ("company",),
-    ("department",),
-    ("operatorname",),
-    ("company", "department"),
-    ("operatorname", "department"),
-]
+# Bus counts are kept for every pair (who runs the buses, where), keyed "who|where":
+# who is "*", "c:<company>" or "o:<operating company>", where is "*", "d:<département>"
+# or "m:<INSEE commune code>".
+WHO_PREFIXES = {None: "*", "company": "c:", "operatorname": "o:"}
+WHERE_PREFIXES = {None: "*", "department": "d:", "commune": "m:"}
 
 
 def company_of(operator: str) -> str:
@@ -258,23 +259,25 @@ def peak_buses(trips: pd.DataFrame) -> int:
     return int(in_progress.max())
 
 
-def buses_per_group(spans: pd.DataFrame) -> dict[str, int]:
-    """Return the buses in service of every group in BUS_GROUPINGS.
+def buses_per_group(spans: pd.DataFrame, line_communes: pd.DataFrame) -> dict[str, int]:
+    """Return the buses in service of every (who, where) pair, keyed as WHO_PREFIXES.
 
     A group's buses are its own peak, not the sum of its parts' peaks: two operating
-    companies do not reach their peak at the same minute. Keys are
-    ``company|département|operating company``, with ``*`` for "all".
+    companies do not reach their peak at the same minute. A commune's buses are those of
+    every line serving it.
     """
+    by_commune = spans.merge(line_communes, on="id_line")
     counts = {}
-    for columns in BUS_GROUPINGS:
-        groups = spans.groupby(list(columns)) if columns else [((), spans)]
-        for values, trips in groups:
-            group = dict(zip(columns, values, strict=True))
-            key = "|".join(
-                group.get(column, "*")
-                for column in ("company", "department", "operatorname")
-            )
-            counts[key] = peak_buses(trips)
+    for who, who_prefix in WHO_PREFIXES.items():
+        for where, where_prefix in WHERE_PREFIXES.items():
+            columns = [column for column in (who, where) if column]
+            frame = by_commune if where == "commune" else spans
+            groups = frame.groupby(columns) if columns else [((), frame)]
+            for values, trips in groups:
+                group = dict(zip(columns, values, strict=True))
+                key_who = who_prefix + group[who] if who else who_prefix
+                key_where = where_prefix + group[where] if where else where_prefix
+                counts[f"{key_who}|{key_where}"] = peak_buses(trips)
     return counts
 
 
@@ -373,6 +376,8 @@ def main() -> None:
     disruptions = merge_copies(messages)
     for disruption in disruptions:
         disruption["days"] = day_runs(disruption["days"])
+    line_communes = pd.read_parquet(LINE_COMMUNES)
+    communes_of = line_communes.groupby("id_line").commune.unique()
     used_lines = bus_lines[bus_lines.id_line.isin(links.id_line)]
     lines = {
         row.id_line: {
@@ -380,8 +385,23 @@ def main() -> None:
             "operator": row.operatorname,
             "company": row.company,
             "department": None if pd.isna(row.department) else row.department,
+            "communes": sorted(communes_of.get(row.id_line, [])),
         }
         for row in used_lines.itertuples()
+    }
+    stops = pd.read_csv(
+        STOPS,
+        sep=";",
+        usecols=["arrtown", "arrpostalregion"],
+        dtype=str,
+        encoding="utf-8-sig",
+    )
+    town_of = stops.dropna().drop_duplicates("arrpostalregion")
+    town_of = town_of.set_index("arrpostalregion").arrtown
+    communes = {
+        code: town_of[code]
+        for code in sorted(line_communes.commune.unique())
+        if code[:2] in DEPARTMENT_NAMES and code in town_of.index
     }
 
     spans = pd.read_parquet(BUS_TRIP_SPANS).dropna().merge(bus_lines, on="id_line")
@@ -410,7 +430,8 @@ def main() -> None:
         "operators": dict(
             bus_lines[["operatorname", "company"]].drop_duplicates().to_numpy()
         ),
-        "buses": buses_per_group(spans),
+        "communes": communes,
+        "buses": buses_per_group(spans, line_communes),
         "lines": lines,
         "disruptions": disruptions,
     }

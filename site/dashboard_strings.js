@@ -20,9 +20,13 @@ const STRINGS = {
     period: "Period",
     periods: { all: "All", 30: "Last 30 days", 7: "Last 7 days", 1: "Latest day" },
     department: "Département",
+    city: "City",
+    companyColumn: "Company",
     company: "Company",
     allDepartments: "All départements",
+    allCities: "All cities",
     allCompanies: "All companies",
+    noMatch: "No match",
     clearFilters: "Clear filters",
     keyNumbers: "Key numbers",
     table: "Table",
@@ -66,8 +70,8 @@ const STRINGS = {
     trendTip: v => `${v.day} · ${v.snapshots} snapshots`,
     trendKeys: "Daily counts; use the arrow keys",
     operatorsNote: v =>
-      `${v.all ? "All" : `The ${v.shown} highest of`} ${v.total} operating companies with at least ` +
-      `${v.min} buses in service${v.where ? ` (${v.where})` : ""}.`,
+      `${v.total === 1 ? "The only operating company" : `${v.all ? "All" : `The ${v.shown} highest of`} ${v.total} operating companies`} ` +
+      `with at least ${v.min} buses in service${v.where ? ` (${v.where})` : ""}.`,
     showAllOperators: v => `Show all ${v.total}`,
     showTopOperators: v => `Show the ${v.shown} highest only`,
     tileDisruptionsNote: "on bus lines, live in the period",
@@ -99,9 +103,13 @@ const STRINGS = {
     period: "Période",
     periods: { all: "Tout", 30: "30 derniers jours", 7: "7 derniers jours", 1: "Dernier jour" },
     department: "Département",
-    company: "Groupe",
+    city: "Commune",
+    companyColumn: "Groupe",
+    company: "Groupe ou exploitant",
     allDepartments: "Tous les départements",
+    allCities: "Toutes les communes",
     allCompanies: "Tous les groupes",
+    noMatch: "Aucun résultat",
     clearFilters: "Effacer les filtres",
     keyNumbers: "Chiffres clés",
     table: "Tableau",
@@ -145,8 +153,8 @@ const STRINGS = {
     trendTip: v => `${v.day} · ${v.snapshots} relevés`,
     trendKeys: "Comptes par jour ; utilisez les flèches",
     operatorsNote: v =>
-      `${v.all ? "Les" : `Les ${v.shown} plus élevés des`} ${v.total} exploitants ayant au moins ` +
-      `${v.min} bus en service${v.where ? ` (${v.where})` : ""}.`,
+      `${v.total === 1 ? "Le seul exploitant" : `${v.all ? "Les" : `Les ${v.shown} plus élevés des`} ${v.total} exploitants`} ` +
+      `ayant au moins ${v.min} bus en service${v.where ? ` (${v.where})` : ""}.`,
     showAllOperators: v => `Afficher les ${v.total}`,
     showTopOperators: v => `N'afficher que les ${v.shown} plus élevés`,
     tileDisruptionsNote: "sur les lignes de bus, en cours sur la période",

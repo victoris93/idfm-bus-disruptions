@@ -22,8 +22,12 @@ const FULL_DAY_SNAPSHOTS = 48;
 const PERIODS = ["all", "30", "7", "1"];
 const BROWSER_LANGUAGE = (navigator.language || "en").toLowerCase().startsWith("fr") ? "fr" : "en";
 
-const state = { period: "all", department: "", company: "", search: "", listShown: LIST_PAGE, allOperators: false, language: BROWSER_LANGUAGE };
+const state = {
+  period: "all", department: "", commune: "", company: "", operator: "",
+  search: "", listShown: LIST_PAGE, allOperators: false, language: BROWSER_LANGUAGE,
+};
 let data;
+let comboboxes = [];
 let oneDecimal;
 let whole;
 let dayFormat;
@@ -128,6 +132,10 @@ function stampLabel(stamp) {
   return t("stamp", { day: dayFormat.format(utcDate(date)), time });
 }
 
+function normalize(text) {
+  return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
 function rate(count, buses) {
   return buses > 0 ? (count / buses) * 100 : 0;
 }
@@ -208,12 +216,48 @@ function periodRange() {
 }
 
 function lineMatches(line, filters) {
-  return (!filters.department || line.department === filters.department) &&
-    (!filters.company || line.company === filters.company);
+  return (!filters.commune || line.communes.includes(filters.commune)) &&
+    (!filters.department || line.department === filters.department) &&
+    (!filters.company || line.company === filters.company) &&
+    (!filters.operator || line.operator === filters.operator);
 }
 
-function buses(company, department, operator) {
-  return data.buses[`${company || "*"}|${department || "*"}|${operator || "*"}`] || 0;
+// Where: a city (the lines serving it) or else a département. Who: an operating company
+// or else a company.
+function placeFilters() {
+  return state.commune ? { commune: state.commune } : { department: state.department };
+}
+
+function whoFilters() {
+  return state.operator ? { operator: state.operator } : { company: state.company };
+}
+
+function whereKey() {
+  return state.commune ? `m:${state.commune}` : state.department ? `d:${state.department}` : "*";
+}
+
+function whoKey() {
+  return state.operator ? `o:${state.operator}` : state.company ? `c:${state.company}` : "*";
+}
+
+function buses(who, where) {
+  return data.buses[`${who}|${where}`] || 0;
+}
+
+function communeLabel(code) {
+  return `${data.communes[code]} (${code.slice(0, 2)})`;
+}
+
+function placeLabel() {
+  return state.commune ? communeLabel(state.commune) : state.department;
+}
+
+function whoLabel() {
+  return state.operator || label(state.company);
+}
+
+function departmentOf(code) {
+  return data.departments.find(department => department.startsWith(code.slice(0, 2))) || "";
 }
 
 // Distinct disruptions per group: one disruption counts once in each group its lines
@@ -338,42 +382,44 @@ function typeTableColumns(first) {
 
 function renderCompanies(inRange) {
   const card = document.getElementById("card-company");
-  const groups = countGroups(inRange, line => line.company, { department: state.department });
-  const rows = typeRows(groups, data.companies, c => buses(c, state.department), state.company);
+  const groups = countGroups(inRange, line => line.company, placeFilters());
+  const rows = typeRows(groups, data.companies, c => buses(`c:${c}`, whereKey()), state.company);
   barChart(card.querySelector(".chart"), rows, {
-    axisTitle: t("axisRate", { where: state.department }),
-    onClick: key => setFilter("company", state.company === key ? "" : key),
+    axisTitle: t("axisRate", { where: placeLabel() }),
+    onClick: key => setFilters({ company: state.company === key && !state.operator ? "" : key, operator: "" }),
   });
-  fillTable(card.querySelector(".table-view"), typeTableColumns(t("company")), rows.map(r => r.table));
+  fillTable(card.querySelector(".table-view"), typeTableColumns(t("companyColumn")), rows.map(r => r.table));
   return rows.map(r => r.key);
 }
 
 function renderDepartments(inRange) {
   const card = document.getElementById("card-department");
-  const groups = countGroups(inRange, line => line.department, { company: state.company });
-  const rows = typeRows(groups, data.departments, d => buses(state.company, d), state.department);
+  const groups = countGroups(inRange, line => line.department, whoFilters());
+  const rows = typeRows(groups, data.departments, d => buses(whoKey(), `d:${d}`), state.department);
   barChart(card.querySelector(".chart"), rows, {
-    axisTitle: t("axisRate", { where: label(state.company) }),
-    onClick: key => setFilter("department", state.department === key ? "" : key),
+    axisTitle: t("axisRate", { where: whoLabel() }),
+    onClick: key => setFilters({ department: state.department === key && !state.commune ? "" : key, commune: "" }),
   });
   fillTable(card.querySelector(".table-view"), typeTableColumns(t("department")), rows.map(r => r.table));
 }
 
 function renderOperators(inRange) {
   const card = document.getElementById("card-operators");
-  const filters = { department: state.department, company: state.company };
-  const groups = countGroups(inRange, line => line.operator, filters);
+  const groups = countGroups(inRange, line => line.operator, { ...placeFilters(), company: state.company });
   const ranked = Object.keys(data.operators)
     .filter(op => !state.company || data.operators[op] === state.company)
-    .map(op => ({ op, buses: buses("", state.department, op), total: groups.get(op)?.total || 0 }))
+    .map(op => ({ op, buses: buses(`o:${op}`, whereKey()), total: groups.get(op)?.total || 0 }))
     .filter(row => row.buses >= MIN_BUSES_RANKED)
     .map(row => ({ ...row, rate: rate(row.total, row.buses) }))
     .sort((a, b) => b.rate - a.rate || b.buses - a.buses);
   const shown = state.allOperators ? ranked : ranked.slice(0, OPERATORS_SHOWN);
+  const selected = ranked.find(row => row.op === state.operator);
+  if (selected && !shown.includes(selected)) shown.push(selected);
   barChart(card.querySelector(".chart"), shown.map(row => ({
     key: row.op,
     label: row.op,
     total: row.rate,
+    dimmed: Boolean(state.operator) && row.op !== state.operator,
     segments: [{ value: row.rate, color: RANKING_COLOR }],
     tip: {
       head: row.op,
@@ -384,14 +430,17 @@ function renderOperators(inRange) {
       ],
       foot: label(data.operators[row.op]),
     },
-  })), { axisTitle: t("axisRate", {}) });
+  })), {
+    axisTitle: t("axisRate", { where: placeLabel() }),
+    onClick: op => setFilters(op === state.operator ? { operator: "" } : { operator: op, company: data.operators[op] }),
+  });
   fillTable(card.querySelector(".table-view"),
-    [{ label: t("operator") }, { label: t("company") }, { label: t("disruptions"), number: true }, { label: t("buses"), number: true }, { label: t("per100"), number: true }],
+    [{ label: t("operator") }, { label: t("companyColumn") }, { label: t("disruptions"), number: true }, { label: t("buses"), number: true }, { label: t("per100"), number: true }],
     ranked.map(row => [row.op, label(data.operators[row.op]), whole.format(row.total), whole.format(row.buses), oneDecimal.format(row.rate)]));
 
-  const where = [state.department, label(state.company)].filter(Boolean).join(", ");
+  const where = [placeLabel(), label(state.company)].filter(Boolean).join(", ");
   document.getElementById("operators-note").textContent = t("operatorsNote", {
-    all: state.allOperators, shown: Math.min(OPERATORS_SHOWN, ranked.length), total: ranked.length, min: MIN_BUSES_RANKED, where,
+    all: state.allOperators || ranked.length <= OPERATORS_SHOWN, shown: Math.min(OPERATORS_SHOWN, ranked.length), total: ranked.length, min: MIN_BUSES_RANKED, where,
   });
   const more = document.getElementById("operators-more");
   more.hidden = ranked.length <= OPERATORS_SHOWN;
@@ -401,14 +450,16 @@ function renderOperators(inRange) {
 function renderReasons(inRange, companyOrder) {
   const card = document.getElementById("card-reasons");
   const container = card.querySelector(".chart");
-  const groups = countGroups(inRange, line => line.company, { department: state.department });
-  const all = countGroups(inRange, () => "all", { department: state.department }).get("all");
+  const groups = countGroups(inRange, line => line.company, placeFilters());
+  const all = countGroups(inRange, () => "all", placeFilters()).get("all");
+  const operator = state.operator && countGroups(inRange, () => "operator", { ...placeFilters(), operator: state.operator }).get("operator");
   const rows = [
     { key: "", label: t("allCompaniesRow"), group: all },
+    { key: "", label: state.operator, group: operator },
     ...companyOrder.filter(c => groups.has(c)).map(c => ({ key: c, label: label(c), group: groups.get(c) })),
   ].filter(row => row.group);
   fillTable(card.querySelector(".table-view"),
-    [{ label: t("company") }, { label: t("disruptions"), number: true }, ...data.reasons.map(r => ({ label: `${label(r)} (%)`, number: true }))],
+    [{ label: t("companyColumn") }, { label: t("disruptions"), number: true }, ...data.reasons.map(r => ({ label: `${label(r)} (%)`, number: true }))],
     rows.map(row => [row.label, whole.format(row.group.total), ...data.reasons.map(r => whole.format(percent(row.group.byReason.get(r) || 0, row.group.total)))]));
   if (!rows.length) return emptyState(container, t("noDisruptions"));
 
@@ -559,7 +610,7 @@ function renderTrend(slice, [first, last]) {
 // ---------- tiles and list ----------
 
 function renderTiles(slice) {
-  const busCount = buses(state.company, state.department);
+  const busCount = buses(whoKey(), whereKey());
   const byType = data.types.map(() => 0);
   const byReason = new Map();
   for (const d of slice) {
@@ -587,7 +638,7 @@ function renderTiles(slice) {
 }
 
 function renderList(slice) {
-  const filters = { department: state.department, company: state.company };
+  const filters = { ...placeFilters(), ...whoFilters() };
   const query = state.search.trim().toLowerCase();
   const rows = slice
     .map(d => {
@@ -624,15 +675,14 @@ function render() {
   hideTip();
   const range = periodRange();
   const inRange = data.disruptions.filter(d => d.days.some(([a, b]) => a <= range[1] && b >= range[0]));
-  const filters = { department: state.department, company: state.company };
+  const filters = { ...placeFilters(), ...whoFilters() };
   const slice = inRange.filter(d => d.lineObjects.some(line => lineMatches(line, filters)));
 
   for (const button of document.querySelectorAll("#period button")) {
     button.setAttribute("aria-checked", String(button.dataset.period === state.period));
   }
-  document.getElementById("department").value = state.department;
-  document.getElementById("company").value = state.company;
-  document.getElementById("reset").hidden = !state.department && !state.company && state.period === "all";
+  for (const combo of comboboxes) combo.refresh();
+  document.getElementById("reset").hidden = !state.department && !state.commune && !state.company && !state.operator && state.period === "all";
 
   renderTiles(slice);
   const companyOrder = renderCompanies(inRange);
@@ -644,8 +694,8 @@ function render() {
   writeHash();
 }
 
-function setFilter(name, value) {
-  state[name] = value;
+function setFilters(changes) {
+  Object.assign(state, changes);
   state.listShown = LIST_PAGE;
   render();
 }
@@ -653,8 +703,10 @@ function setFilter(name, value) {
 function writeHash() {
   const params = new URLSearchParams();
   if (state.period !== "all") params.set("period", state.period);
-  if (state.department) params.set("department", state.department);
-  if (state.company) params.set("company", state.company);
+  if (state.commune) params.set("city", state.commune);
+  else if (state.department) params.set("department", state.department);
+  if (state.operator) params.set("operator", state.operator);
+  else if (state.company) params.set("company", state.company);
   if (state.language !== BROWSER_LANGUAGE) params.set("lang", state.language);
   const hash = params.toString();
   history.replaceState(null, "", hash ? `#${hash}` : location.pathname + location.search);
@@ -665,12 +717,123 @@ function readHash() {
   const period = params.get("period");
   state.period = PERIODS.includes(period) ? period : "all";
   state.language = params.get("lang") in STRINGS ? params.get("lang") : BROWSER_LANGUAGE;
-  state.department = data.departments.includes(params.get("department")) ? params.get("department") : "";
-  state.company = data.companies.includes(params.get("company")) ? params.get("company") : "";
+  state.commune = params.get("city") in data.communes ? params.get("city") : "";
+  state.department = state.commune ? departmentOf(state.commune)
+    : data.departments.includes(params.get("department")) ? params.get("department") : "";
+  state.operator = params.get("operator") in data.operators ? params.get("operator") : "";
+  state.company = state.operator ? data.operators[state.operator]
+    : data.companies.includes(params.get("company")) ? params.get("company") : "";
 }
 
-function fillSelect(select, allLabel, values) {
-  select.replaceChildren(new Option(allLabel, ""), ...values.map(value => new Option(label(value), value)));
+// A dropdown list with a search field (the ARIA combobox pattern): type to narrow the
+// list (accents and case ignored), arrow keys to move, Enter to pick, Escape to close.
+function combobox(id, { allLabel, options, value, onSelect }) {
+  const input = document.getElementById(`${id}-input`);
+  const list = document.getElementById(`${id}-list`);
+  let shown = [];
+  let active = -1;
+
+  const refresh = () => {
+    input.placeholder = allLabel();
+    if (document.activeElement !== input) input.value = options().find(option => option.value === value())?.label || "";
+  };
+  const setActive = index => {
+    list.querySelector(".active")?.classList.remove("active");
+    active = index;
+    const item = shown[index] && list.children[index];
+    if (!item) return input.removeAttribute("aria-activedescendant");
+    item.classList.add("active");
+    item.scrollIntoView({ block: "nearest" });
+    input.setAttribute("aria-activedescendant", item.id);
+  };
+  const close = () => {
+    list.hidden = true;
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+  };
+  const choose = index => {
+    const option = shown[index];
+    if (!option) return;
+    close();
+    input.blur();
+    onSelect(option.value);
+  };
+  const open = query => {
+    const words = normalize(query).split(/\s+/).filter(Boolean);
+    const matches = options().filter(option => {
+      const text = normalize(`${option.label} ${option.search || ""}`);
+      return words.every(word => text.includes(word));
+    });
+    shown = words.length ? matches : [{ value: "", label: allLabel(), kind: "all" }, ...matches];
+    list.replaceChildren(...shown.map((option, i) => {
+      const item = element("li", `option ${option.kind || ""}`, option.label);
+      item.id = `${id}-option-${i}`;
+      item.setAttribute("role", "option");
+      item.setAttribute("aria-selected", String(option.value === value()));
+      item.addEventListener("mousedown", event => {
+        event.preventDefault();
+        choose(i);
+      });
+      return item;
+    }));
+    if (!shown.length) list.appendChild(element("li", "option empty", t("noMatch")));
+    list.hidden = false;
+    input.setAttribute("aria-expanded", "true");
+    setActive(words.length ? 0 : Math.max(0, shown.findIndex(option => option.value === value())));
+  };
+
+  input.addEventListener("focus", () => {
+    input.value = "";
+    open("");
+  });
+  input.addEventListener("input", () => open(input.value));
+  input.addEventListener("keydown", event => {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (list.hidden) return open(input.value);
+      setActive(Math.max(0, Math.min(shown.length - 1, active + (event.key === "ArrowDown" ? 1 : -1))));
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      if (!list.hidden) choose(active);
+    } else if (event.key === "Escape") {
+      close();
+      input.blur();
+    }
+  });
+  input.addEventListener("blur", () => {
+    close();
+    refresh();
+  });
+  return { refresh };
+}
+
+function makeComboboxes() {
+  const byName = (a, b) => a.label.localeCompare(b.label, "fr", { numeric: true });
+  const cities = Object.keys(data.communes).map(code => ({ value: code, label: communeLabel(code), search: code })).sort(byName);
+  const operatorsOf = company => Object.keys(data.operators).filter(op => data.operators[op] === company)
+    .map(op => ({ value: `o:${op}`, label: op, kind: "operator" })).sort(byName);
+  return [
+    combobox("department", {
+      allLabel: () => t("allDepartments"),
+      options: () => data.departments.map(department => ({ value: department, label: department })),
+      value: () => state.department,
+      onSelect: department => setFilters({ department, commune: "" }),
+    }),
+    combobox("city", {
+      allLabel: () => t("allCities"),
+      options: () => cities.filter(city => !state.department || city.value.startsWith(state.department.slice(0, 2))),
+      value: () => state.commune,
+      onSelect: commune => setFilters(commune ? { commune, department: departmentOf(commune) } : { commune: "" }),
+    }),
+    combobox("company", {
+      allLabel: () => t("allCompanies"),
+      options: () => data.companies.flatMap(company => [{ value: `c:${company}`, label: label(company), kind: "group" }, ...operatorsOf(company)]),
+      value: () => (whoKey() === "*" ? "" : whoKey()),
+      onSelect: who => setFilters(
+        who.startsWith("o:") ? { operator: who.slice(2), company: data.operators[who.slice(2)] }
+          : { company: who.slice(2), operator: "" }),
+    }),
+  ];
 }
 
 function fillLegends() {
@@ -707,8 +870,6 @@ function applyLanguage() {
   const start = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(utcDate(data.first_day));
   document.getElementById("subtitle").textContent =
     t("subtitle", { start, last: stampLabel(data.updated), days: data.snapshots_per_day.length });
-  fillSelect(document.getElementById("department"), t("allDepartments"), data.departments);
-  fillSelect(document.getElementById("company"), t("allCompanies"), data.companies);
   fillLegends();
 }
 
@@ -718,7 +879,7 @@ function init() {
     button.type = "button";
     button.dataset.period = value;
     button.setAttribute("role", "radio");
-    button.addEventListener("click", () => setFilter("period", value));
+    button.addEventListener("click", () => setFilters({ period: value }));
     return button;
   }));
   for (const button of document.querySelectorAll("#language button")) {
@@ -728,12 +889,9 @@ function init() {
       render();
     });
   }
-  document.getElementById("department").addEventListener("change", event => setFilter("department", event.target.value));
-  document.getElementById("company").addEventListener("change", event => setFilter("company", event.target.value));
+  comboboxes = makeComboboxes();
   document.getElementById("reset").addEventListener("click", () => {
-    state.period = "all";
-    state.department = "";
-    setFilter("company", "");
+    setFilters({ period: "all", department: "", commune: "", company: "", operator: "" });
   });
   document.getElementById("search").addEventListener("input", event => {
     state.search = event.target.value;

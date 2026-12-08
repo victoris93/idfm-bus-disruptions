@@ -25,14 +25,27 @@
         <span class="filter-label" id="period-label" data-i18n="period">Period</span>
         <div class="segmented" role="radiogroup" aria-labelledby="period-label" id="period"></div>
       </div>
-      <label class="filter">
-        <span class="filter-label" data-i18n="department">Département</span>
-        <select id="department"></select>
-      </label>
-      <label class="filter">
-        <span class="filter-label" data-i18n="company">Company</span>
-        <select id="company"></select>
-      </label>
+      <div class="filter">
+        <label class="filter-label" for="department-input" data-i18n="department">Département</label>
+        <div class="combo" id="department">
+          <input id="department-input" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="department-list" autocomplete="off" spellcheck="false">
+          <ul class="combo-list" id="department-list" role="listbox" hidden></ul>
+        </div>
+      </div>
+      <div class="filter">
+        <label class="filter-label" for="city-input" data-i18n="city">City</label>
+        <div class="combo wide" id="city">
+          <input id="city-input" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="city-list" autocomplete="off" spellcheck="false">
+          <ul class="combo-list" id="city-list" role="listbox" hidden></ul>
+        </div>
+      </div>
+      <div class="filter">
+        <label class="filter-label" for="company-input" data-i18n="company">Company</label>
+        <div class="combo wide" id="company">
+          <input id="company-input" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="company-list" autocomplete="off" spellcheck="false">
+          <ul class="combo-list" id="company-list" role="listbox" hidden></ul>
+        </div>
+      </div>
       <button type="button" class="link-button" id="reset" data-i18n="clearFilters" hidden>Clear filters</button>
     </section>
 
@@ -137,7 +150,8 @@
         <ul>
           <li><strong>Source.</strong> <a href="https://prim.iledefrance-mobilites.fr/en/apis/idfm-disruptions_bulk">PRIM's live disruption feed</a>, saved every 30 minutes. PRIM keeps no history, so the data starts on the first snapshot.</li>
           <li><strong>Disruption.</strong> A message with severity <em>bloquante</em> or <em>perturbée</em> on a bus line or one of its stops. A message filed on a stop counts only on the line its title names. PRIM often files one disruption several times (once per direction, for example): messages with the same title on the same lines, live on overlapping days, count once. Road works are left out.</li>
-          <li><strong>Buses.</strong> The most bus trips in progress at the same minute on <span class="reference-day"></span>, from IDFM's timetables (GTFS), for each company, département or operating company. A disruption on several groups' lines counts once in each.</li>
+          <li><strong>City.</strong> A city's disruptions and buses are those of the bus lines serving it (one or more of their stops is in the city).</li>
+          <li><strong>Buses.</strong> The most bus trips in progress at the same minute on <span class="reference-day"></span>, from IDFM's timetables (GTFS), for each company, département, city or operating company. A disruption on several groups' lines counts once in each.</li>
           <li><strong>Type and reason.</strong> Keyword rules on the message text, not a field PRIM fills in.</li>
         </ul>
         <p>Code and data notes: <a href="https://github.com/victoris93/idfm-bus-disruptions">github.com/victoris93/idfm-bus-disruptions</a>. Data: Île-de-France Mobilités (PRIM, open data).</p>
@@ -146,7 +160,8 @@
         <ul>
           <li><strong>Source.</strong> Le <a href="https://prim.iledefrance-mobilites.fr/fr/apis/idfm-disruptions_bulk">flux de perturbations en temps réel de PRIM</a>, relevé toutes les 30 minutes. PRIM ne garde pas d'historique : les données commencent au premier relevé.</li>
           <li><strong>Perturbation.</strong> Un message de gravité <em>bloquante</em> ou <em>perturbée</em> sur une ligne de bus ou l'un de ses arrêts. Un message déposé sur un arrêt ne compte que sur la ligne que nomme son titre. PRIM publie souvent une même perturbation plusieurs fois (une fois par sens, par exemple) : les messages de même titre sur les mêmes lignes, en cours des jours qui se chevauchent, comptent une seule fois. Les travaux sont exclus.</li>
-          <li><strong>Bus.</strong> Le plus grand nombre de courses de bus en cours à la même minute le <span class="reference-day"></span>, d'après les horaires d'IDFM (GTFS), pour chaque groupe, département ou exploitant. Une perturbation sur les lignes de plusieurs groupes compte une fois dans chacun.</li>
+          <li><strong>Commune.</strong> Les perturbations et les bus d'une commune sont ceux des lignes de bus qui la desservent (au moins un de leurs arrêts est dans la commune).</li>
+          <li><strong>Bus.</strong> Le plus grand nombre de courses de bus en cours à la même minute le <span class="reference-day"></span>, d'après les horaires d'IDFM (GTFS), pour chaque groupe, département, commune ou exploitant. Une perturbation sur les lignes de plusieurs groupes compte une fois dans chacun.</li>
           <li><strong>Type et motif.</strong> Des règles de mots-clés appliquées au texte du message, et non un champ rempli par PRIM.</li>
         </ul>
         <p>Code et notes sur les données : <a href="https://github.com/victoris93/idfm-bus-disruptions">github.com/victoris93/idfm-bus-disruptions</a>. Données : Île-de-France Mobilités (PRIM, open data).</p>

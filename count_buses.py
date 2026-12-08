@@ -1,19 +1,20 @@
-"""Bus trips and line départements for one school weekday, from the IDFM GTFS.
+"""Bus trips, line départements and line communes for one school weekday, from the GTFS.
 
-The plot script turns the trip spans into "buses in service at the morning peak" for
-each operating company: a trip in progress needs one bus, so the largest number of trips
-in progress at once is the number of buses the company has on the road. It undercounts
-the fleet a little (buses resting at a terminus and spares are not on a trip).
+``build_dashboard_data.py`` turns the trip spans into "buses in service" for each
+company, département or commune: a trip in progress needs one bus, so the largest number
+of trips in progress at once is the number of buses on the road. It undercounts the
+fleet a little (buses resting at a terminus and spares are not on a trip).
 
-Each line is also given one département: the one holding most of the stops it serves
-that day, read from the INSEE commune code of IDFM's stop list.
+Each line is also given the communes of the stops it serves that day (INSEE code from
+IDFM's stop list), and one département: the one holding most of those stops.
 
 Run after ``fetch_prim_data.py``::
 
     uv run count_buses.py
 
-Writes ``data/bus_trip_spans.parquet`` (id_line, start_s, end_s) and
-``data/bus_line_departments.parquet`` (id_line, department).
+Writes ``data/bus_trip_spans.parquet`` (id_line, start_s, end_s),
+``data/bus_line_departments.parquet`` (id_line, department) and
+``data/bus_line_communes.parquet`` (id_line, commune).
 """
 
 import zipfile
@@ -22,7 +23,7 @@ import pandas as pd
 from loguru import logger
 
 from data_paths import BUS_TRIP_SPANS as OUTPUT
-from data_paths import GTFS_ZIP, LINE_DEPARTMENTS, STOPS
+from data_paths import GTFS_ZIP, LINE_COMMUNES, LINE_DEPARTMENTS, STOPS
 
 # A Tuesday in term time, inside the GTFS validity.
 REFERENCE_DAY = pd.Timestamp("2026-12-08")
@@ -56,7 +57,7 @@ def to_seconds(times: pd.Series) -> pd.Series:
 
 
 def main() -> None:
-    """Write the bus trips running on REFERENCE_DAY and each bus line's département."""
+    """Write the bus trips running on REFERENCE_DAY, and each bus line's places."""
     with zipfile.ZipFile(GTFS_ZIP) as gtfs:
         routes = pd.read_csv(
             gtfs.open("routes.txt"), usecols=["route_id", "route_type"], dtype=str
@@ -98,14 +99,13 @@ def main() -> None:
         dtype=str,
         encoding="utf-8-sig",
     )
-    department_of_stop = stops.set_index("arrid").arrpostalregion.str[:2]
+    commune_of_stop = stops.set_index("arrid").arrpostalregion
     served = stop_times[["trip_id", "stop_id"]].merge(
         trips[["trip_id", "route_id"]], on="trip_id"
     )
     served = served.drop_duplicates(["route_id", "stop_id"])
-    served["department"] = served.stop_id.str.removeprefix("IDFM:").map(
-        department_of_stop
-    )
+    served["commune"] = served.stop_id.str.removeprefix("IDFM:").map(commune_of_stop)
+    served["department"] = served.commune.str[:2]
     logger.info(
         f"{served.department.isna().mean():.1%} of served stops have no commune"
     )
@@ -119,6 +119,15 @@ def main() -> None:
     departments["id_line"] = departments.id_line.str.removeprefix("IDFM:")
     departments.to_parquet(LINE_DEPARTMENTS, index=False)
     logger.info(f"saved {LINE_DEPARTMENTS} ({len(departments)} lines)")
+
+    communes = (
+        served.dropna(subset=["commune"])[["route_id", "commune"]]
+        .drop_duplicates()
+        .rename(columns={"route_id": "id_line"})
+    )
+    communes["id_line"] = communes.id_line.str.removeprefix("IDFM:")
+    communes.to_parquet(LINE_COMMUNES, index=False)
+    logger.info(f"saved {LINE_COMMUNES} ({communes.commune.nunique()} communes)")
 
 
 if __name__ == "__main__":
