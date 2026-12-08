@@ -26,53 +26,71 @@ gone: neither the `disruptions_bulk` feed nor PRIM's Navitia API (`line_reports`
 publishes no archive of bus disruptions. So the history starts the day you start
 collecting.
 
-## Setup
+## How it runs
 
-You need [uv](https://docs.astral.sh/uv/) and a free PRIM API key (create an account on
-PRIM, then generate a key in your developer space).
+Every 30 minutes, [cron-job.org](https://cron-job.org) starts the **Collect** GitHub
+Actions workflow ([`.github/workflows/collect.yml`](.github/workflows/collect.yml))
+through GitHub's API: GitHub's own timer runs late or skips runs when it is busy. The
+workflow downloads the history from Google Drive, takes one PRIM snapshot, saves it to
+Drive, adds it to the history, saves that too, and publishes the dashboard to GitHub
+Pages. A second workflow, **Refresh bus counts**, downloads IDFM's new timetables once a
+month and recounts the buses. No machine of yours needs to be on. Setting this up from
+scratch is described in [migration_guide.md](migration_guide.md).
+
+## Working on a laptop
+
+You need [uv](https://docs.astral.sh/uv/), [rclone](https://rclone.org) connected to the
+Drive (`gdrive:` remote, see the migration guide) and, to take snapshots yourself, a free
+PRIM API key (create an account on PRIM, then generate a key in your developer space).
 
 ```bash
-echo "PRIM_API_KEY=<your key>" > .env      # git-ignored
-uv sync
-uv run fetch_prim_data.py        # line referential, stop list, GTFS (once) and one snapshot
-uv run count_buses.py            # bus trips and line départements, from the GTFS (once)
-uv run build_dashboard_data.py   # -> data/dashboard_data.json
-./publish_dashboard.sh --no-push # -> data/site/
+./sync_drive.sh down               # snapshots, history and bus counts from Drive -> data/
+uv run build_dashboard_data.py     # -> data/dashboard_data.json
+./build_site.sh                    # -> data/site/
 python3 -m http.server -d data/site   # preview at http://localhost:8000
 ```
 
-To collect every 30 minutes, add this line to your crontab (`crontab -e`):
+A change pushed to `main` is used by the next run, and new keyword rules apply to the
+whole history, because the history keeps each message's text.
 
-```
-*/30 * * * * /path/to/idfm-bus-disruptions/update_data.sh
+Without Drive, from nothing:
+
+```bash
+echo "PRIM_API_KEY=<your key>" > .env    # git-ignored
+uv sync
+uv run fetch_prim_data.py --static # line referential, stop list, GTFS
+uv run count_buses.py              # buses in service, from the GTFS
+uv run fetch_prim_data.py          # one snapshot
+uv run update_history.py           # add the new snapshots to the history
 ```
 
-`update_data.sh` takes one snapshot, rebuilds the dashboard's data, publishes it and
-appends to `data/update_data.log`.
+`uv run update_history.py --from-raw` rebuilds the history from every snapshot on disk.
 
 ## Publishing
 
-`publish_dashboard.sh` copies `site/` and `data/dashboard_data.json` into `data/site/`
-and force-pushes that folder to the `gh-pages` branch, which GitHub Pages serves. The
-branch always holds a single commit, so the data, rebuilt every 30 minutes, does not pile
-up in the repository's history. The page is static: it draws every chart in the
-browser from `dashboard_data.json`, with no library; `site/dashboard_strings.js` holds
-its English and French words.
+The workflow builds `data/site/` with `build_site.sh` (the page in `site/` plus
+`dashboard_data.json`) and deploys it to GitHub Pages. The page is static: it draws every
+chart in the browser from `dashboard_data.json`, with no library;
+`site/dashboard_strings.js` holds its English and French words.
 
 ## Data
 
-Everything is written under `data/` (git-ignored). Set `IDFM_DATA_DIR` to use another
-folder, for example a synced drive:
+Everything is written under `data/` (git-ignored); set `IDFM_DATA_DIR` to use another
+folder. `raw/snapshots/`, `history/` and `static/` are kept in Drive
+(`gdrive:idfm-bus-disruptions`, or `IDFM_DRIVE`); the rest is rebuilt from them.
 
 | Path | What |
 |---|---|
-| `raw/snapshots/disruptions_<UTC time>.json.gz` | one PRIM `disruptions_bulk` response (~200 kB) |
-| `raw/referentiel_des_lignes.csv` | IDFM line referential: line id → operating company |
-| `raw/arrets.csv` | IDFM stop list: stop id → INSEE commune code |
-| `raw/IDFM-gtfs.zip` | IDFM timetables (GTFS), used to count buses |
-| `bus_trip_spans.parquet` | start and end of every bus trip on Tue 8 Dec 2026 |
-| `bus_line_departments.parquet` | the département of each bus line |
-| `bus_line_communes.parquet` | the communes each bus line serves |
+| `raw/snapshots/<YYYY-MM>/disruptions_<UTC time>.json.gz` | one PRIM `disruptions_bulk` response (~200 kB) |
+| `history/messages.parquet` | every PRIM message seen: title, text, cause, severity, first and last seen, live days, lines |
+| `history/snapshots.parquet` | every snapshot added to the history |
+| `static/referentiel_des_lignes.csv` | IDFM line referential: line id → operating company |
+| `static/arrets.csv` | IDFM stop list: stop id → INSEE commune code |
+| `static/bus_trip_spans.parquet` | start and end of every bus trip on the reference Tuesday |
+| `static/bus_line_departments.parquet` | the département of each bus line |
+| `static/bus_line_communes.parquet` | the communes each bus line serves |
+| `static/bus_reference_day.txt` | the reference Tuesday |
+| `raw/IDFM-gtfs.zip` | IDFM timetables (GTFS), used to count buses; not kept in Drive |
 | `dashboard_data.json` | what the dashboard reads (below) |
 | `site/` | the published page |
 
@@ -103,8 +121,8 @@ served by bus, the snapshots taken each day, and the buses in service of every
   have none.
 - **City**: a city's disruptions and buses are those of the bus lines serving it (one or
   more of their stops is in the city). Paris is split into its arrondissements.
-- **Buses**: the most bus trips in progress at the same minute on Tue 8 Dec 2026, from
-  the GTFS, computed for each group (and each group within each city or département) on
+- **Buses**: the most bus trips in progress at the same minute on the reference
+  Tuesday (the Tuesday with the most bus trips in the current GTFS), from the GTFS, computed for each group (and each group within each city or département) on
   its own (two groups do not peak at the same
   minute). Buses waiting at a terminus are not counted, so this is a little below the
   fleet. A disruption on several groups' lines counts once in each.
@@ -118,7 +136,7 @@ served by bus, the snapshots taken each day, and the buses in service of every
   disruptions: a short incident between two snapshots is missed. Days with fewer than
   48 snapshots (the first one, and today) are marked on the daily chart.
 - Type and reason come from keyword rules, not from a field PRIM fills in.
-- The bus counts come from one weekday's timetable.
+- The bus counts come from one weekday's timetable, recounted each month.
 - One third-party archive of PRIM incidents exists
   ([Suivi-trafic-IDF](https://github.com/L59Kcvot/Suivi-trafic-IDF), since 26 Sept 2026),
   but it is not used: on 7 Dec it held 58 live bus incidents against 675 in PRIM's feed,

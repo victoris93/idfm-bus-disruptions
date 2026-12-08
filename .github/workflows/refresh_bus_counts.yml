@@ -1,0 +1,38 @@
+# Once a month, and on demand: download IDFM's new line referential, stop list and
+# timetables (GTFS), recount the buses of each company, département and city, and save
+# the results to Drive's static/ folder, where the "Collect" runs read them.
+name: Refresh bus counts
+
+on:
+  schedule:
+    - cron: "17 4 2 * *" # 2nd of the month, 04:17 UTC; a late start does no harm
+  workflow_dispatch:
+
+concurrency:
+  group: refresh-bus-counts
+
+permissions:
+  contents: read
+
+env:
+  RCLONE_CONFIG_GDRIVE_TYPE: drive
+  RCLONE_CONFIG_GDRIVE_SCOPE: drive.file
+  RCLONE_CONFIG_GDRIVE_TOKEN: ${{ secrets.RCLONE_CONFIG_GDRIVE_TOKEN }}
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - name: Install rclone
+        run: curl -fsSL https://rclone.org/install.sh | sudo bash > /dev/null
+      - name: Download the referential, stop list and timetables
+        run: uv run fetch_prim_data.py --static
+      - name: Count the buses
+        run: uv run count_buses.py
+      - name: Save them to Drive
+        run: rclone copy --update data/static gdrive:idfm-bus-disruptions/static

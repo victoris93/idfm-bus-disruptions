@@ -1,0 +1,58 @@
+# Every 30 minutes: one PRIM snapshot, saved to Google Drive, added to the history, and
+# the dashboard rebuilt and published. Started from outside (cron-job.org calls GitHub's
+# API at :00 and :30), because GitHub's own timer runs late or skips runs when busy.
+# See migration_guide.md.
+name: Collect
+
+on:
+  workflow_dispatch:
+
+# One run at a time; a run started meanwhile waits, then skips the snapshot (see below).
+concurrency:
+  group: collect
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+env:
+  PRIM_API_KEY: ${{ secrets.PRIM_API_KEY }}
+  RCLONE_CONFIG_GDRIVE_TYPE: drive
+  RCLONE_CONFIG_GDRIVE_SCOPE: drive.file
+  RCLONE_CONFIG_GDRIVE_TOKEN: ${{ secrets.RCLONE_CONFIG_GDRIVE_TOKEN }}
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - name: Install rclone
+        run: curl -fsSL https://rclone.org/install.sh | sudo bash > /dev/null
+      - name: Download the history from Drive
+        run: ./sync_drive.sh down-run
+      - name: Take a snapshot (unless one is under 20 minutes old)
+        run: uv run fetch_prim_data.py --skip-if-newer-than 20
+      - name: Save the snapshot to Drive
+        run: ./sync_drive.sh up
+      - name: Add it to the history, and save that to Drive
+        run: |
+          uv run update_history.py
+          ./sync_drive.sh up
+      - name: Build the dashboard
+        run: |
+          uv run build_dashboard_data.py
+          ./build_site.sh
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: data/site
+      - id: deploy
+        uses: actions/deploy-pages@v5

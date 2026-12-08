@@ -1,6 +1,6 @@
-"""Turn the PRIM snapshots into the one JSON file the dashboard reads.
+"""Turn the disruption history into the one JSON file the dashboard reads.
 
-Reads what ``fetch_prim_data.py`` and ``count_buses.py`` saved under ``data/`` and
+Reads what ``update_history.py`` and ``count_buses.py`` saved under ``data/`` and
 writes ``data/dashboard_data.json``:
 
 - every disruption on a bus line, with its type, reason, lines and the days it was
@@ -21,24 +21,22 @@ Run from the repository root::
     uv run build_dashboard_data.py
 """
 
-import gzip
-import html
 import json
 import re
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 from loguru import logger
 
-from count_buses import REFERENCE_DAY
 from data_paths import (
     BUS_TRIP_SPANS,
     DASHBOARD_DATA,
+    HISTORY_MESSAGES,
+    HISTORY_SNAPSHOTS,
     LINE_COMMUNES,
     LINE_DEPARTMENTS,
+    REFERENCE_DAY_FILE,
     REFERENTIEL,
-    SNAPSHOT_DIR,
     STOPS,
 )
 
@@ -128,7 +126,6 @@ REASON_PATTERNS = {
     "Strike": r"grève|mouvement social",
 }
 NOT_STATED = "Not stated"
-TITLE_LINE = re.compile(r"(?:bus|ligne)\s+([\w-]+)\s*:", re.IGNORECASE)
 EXPLICIT_REASON = re.compile(
     r"(?:raison|motif)\s*:\s*([^.;<]+)"
     r"|en raison (?:de la |de l'|de l’|du |des |de |d'|d’)([^,.;:]+)"
@@ -148,12 +145,6 @@ def company_of(operator: str) -> str:
         if operator.startswith(prefix):
             return company
     return OTHER_COMPANY
-
-
-def plain_text(message: str | None) -> str:
-    """Strip HTML tags, entities and repeated spaces from a PRIM message."""
-    text = html.unescape(re.sub(r"<[^>]+>", " ", message or ""))
-    return re.sub(r"\s+", " ", text).strip()
 
 
 def disruption_type(text: str) -> str:
@@ -182,72 +173,6 @@ def disruption_reason(text: str, cause: str) -> str:
     if reason is None and cause == "TRAVAUX":
         return WORKS
     return reason or NOT_STATED
-
-
-def read_snapshot(path: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Return one snapshot's disruptions and their (disruption_id, id_line) pairs.
-
-    A disruption is ``live`` in a snapshot when one of its application periods
-    overlaps the day the snapshot was taken (Paris time).
-    """
-    payload = json.loads(gzip.decompress(path.read_bytes()))
-    stamp = path.name.removeprefix("disruptions_").removesuffix(".json.gz")
-    taken = pd.Timestamp(stamp).tz_convert("Europe/Paris")
-    day = taken.tz_localize(None).normalize()
-    rows = []
-    for item in payload["disruptions"]:
-        title = plain_text(item.get("title"))
-        text = (title + " " + plain_text(item.get("message"))).lower()
-        rows.append(
-            {
-                "disruption_id": item["id"],
-                "taken": taken,
-                "title": title,
-                "severity": item["severity"],
-                "type": disruption_type(text),
-                "reason": disruption_reason(text, item["cause"]),
-                "live": any(
-                    pd.Timestamp(p["begin"]) < day + pd.Timedelta(days=1)
-                    and pd.Timestamp(p["end"]) > day
-                    for p in item["applicationPeriods"]
-                ),
-            }
-        )
-    links = pd.DataFrame(
-        [
-            {
-                "disruption_id": disruption_id,
-                "id_line": line["id"].removeprefix("line:IDFM:"),
-                "line_name": line["shortName"].lower(),
-                "on_line": impacted["type"] == "line",
-            }
-            for line in payload["lines"]
-            for impacted in line["impactedObjects"]
-            for disruption_id in impacted["disruptionIds"]
-        ]
-    )
-    titles = {item["id"]: item["title"] for item in payload["disruptions"]}
-    return pd.DataFrame(rows), owning_links(links, titles)
-
-
-def owning_links(links: pd.DataFrame, titles: dict[str, str]) -> pd.DataFrame:
-    """Keep the lines each disruption is about, out of every line PRIM lists it under.
-
-    PRIM lists a disruption filed on a stop under every line serving that stop, so a
-    "Bus 58 : Travaux" message also shows up on lines 21, 27, 38 ... Keep a disruption's
-    line-level links when it has some; else the stop links of the line its title names;
-    else all its stop links.
-    """
-    named = {
-        key: match.group(1).lower()
-        for key, title in titles.items()
-        if (match := TITLE_LINE.match(title))
-    }
-    links = links.assign(is_named=links.line_name == links.disruption_id.map(named))
-    has_line_link = links.on_line.groupby(links.disruption_id).transform("any")
-    has_named_link = links.is_named.groupby(links.disruption_id).transform("any")
-    keep = links.on_line | (~has_line_link & (links.is_named | ~has_named_link))
-    return links[keep][["disruption_id", "id_line"]].drop_duplicates()
 
 
 def peak_buses(trips: pd.DataFrame) -> int:
@@ -301,7 +226,10 @@ def merge_copies(messages: list[dict]) -> list[dict]:
     lines whose live days overlap become one disruption: their days are joined, and
     the type, reason and severity of the copy seen last are kept.
     """
-    messages = sorted(messages, key=lambda m: (m["title"], m["lines"], m["days"][0]))
+    messages = sorted(
+        messages,
+        key=lambda m: (m["title"], m["lines"], m["days"][0], m["first_seen"], m["id"]),
+    )
     merged = []
     for message in messages:
         previous = merged[-1] if merged else None
@@ -323,11 +251,9 @@ def merge_copies(messages: list[dict]) -> list[dict]:
 
 
 def main() -> None:
-    """Write the dashboard's data from the snapshots, referential and bus trips."""
-    snapshot_paths = sorted(SNAPSHOT_DIR.glob("disruptions_*.json.gz"))
-    parsed = [read_snapshot(path) for path in snapshot_paths]
-    sightings = pd.concat([d for d, _ in parsed], ignore_index=True)
-    links = pd.concat([links for _, links in parsed]).drop_duplicates()
+    """Write the dashboard's data from the history, referential and bus trips."""
+    history = pd.read_parquet(HISTORY_MESSAGES)
+    snapshot_stamps = pd.read_parquet(HISTORY_SNAPSHOTS).stamp
 
     referentiel = pd.read_csv(REFERENTIEL, sep=";", encoding="utf-8-sig")
     bus_lines = referentiel[referentiel.transportmode == "bus"][
@@ -338,48 +264,50 @@ def main() -> None:
     )
     bus_lines["company"] = bus_lines.operatorname.map(company_of)
     bus_lines["department"] = bus_lines.department.map(DEPARTMENT_NAMES)
-    links = links.merge(bus_lines[["id_line"]], on="id_line")
+    bus_line_ids = set(bus_lines.id_line)
 
-    latest = sightings.sort_values("taken").drop_duplicates(
-        "disruption_id", keep="last"
-    )
-    latest = latest[
-        (latest.severity != "INFORMATION")
-        & (latest.reason != WORKS)
-        & latest.disruption_id.isin(links.disruption_id)
-    ].set_index("disruption_id")
-
-    sightings = sightings[sightings.disruption_id.isin(latest.index)]
-    links = links[links.disruption_id.isin(latest.index)]
-    first_day = sightings.taken.min().tz_localize(None).normalize()
-    sightings["day"] = (
-        sightings.taken.dt.tz_localize(None).dt.normalize() - first_day
-    ).dt.days
-    live_days = sightings[sightings.live].groupby("disruption_id").day.unique()
-    seen = sightings.groupby("disruption_id").taken.agg(["min", "max"])
-    lines_of = links.groupby("disruption_id").id_line.unique()
+    text = (history.title + " " + history.message).str.lower()
+    history["type"] = text.map(disruption_type)
+    history["reason"] = [
+        disruption_reason(t, cause)
+        for t, cause in zip(text, history.cause, strict=True)
+    ]
+    history["lines"] = [
+        sorted(line for line in lines if line in bus_line_ids)
+        for lines in history.lines
+    ]
+    history = history[
+        (history.severity != "INFORMATION")
+        & (history.reason != WORKS)
+        & (history.lines.str.len() > 0)
+    ]
+    first_day = history.first_seen.min().tz_localize(None).normalize()
+    reasons = history.reason.value_counts()
+    used_line_ids = set(history.lines.explode())
+    history = history[history.live_days.str.len() > 0]
 
     messages = [
         {
-            "id": disruption_id,
+            "id": item.disruption_id,
             "title": item.title,
             "severity": item.severity,
             "type": item.type,
             "reason": item.reason,
-            "first_seen": f"{seen.at[disruption_id, 'min']:%Y-%m-%dT%H:%M}",
-            "last_seen": f"{seen.at[disruption_id, 'max']:%Y-%m-%dT%H:%M}",
-            "days": sorted(int(d) for d in live_days[disruption_id]),
-            "lines": sorted(lines_of[disruption_id]),
+            "first_seen": f"{item.first_seen:%Y-%m-%dT%H:%M}",
+            "last_seen": f"{item.last_seen:%Y-%m-%dT%H:%M}",
+            "days": sorted(
+                (pd.Timestamp(day) - first_day).days for day in item.live_days
+            ),
+            "lines": item.lines,
         }
-        for disruption_id, item in latest.iterrows()
-        if disruption_id in live_days.index
+        for item in history.itertuples()
     ]
     disruptions = merge_copies(messages)
     for disruption in disruptions:
         disruption["days"] = day_runs(disruption["days"])
     line_communes = pd.read_parquet(LINE_COMMUNES)
     communes_of = line_communes.groupby("id_line").commune.unique()
-    used_lines = bus_lines[bus_lines.id_line.isin(links.id_line)]
+    used_lines = bus_lines[bus_lines.id_line.isin(used_line_ids)]
     lines = {
         row.id_line: {
             "name": row.shortname_line,
@@ -406,23 +334,15 @@ def main() -> None:
     }
 
     spans = pd.read_parquet(BUS_TRIP_SPANS).dropna().merge(bus_lines, on="id_line")
-    taken = pd.Series(
-        [
-            pd.Timestamp(
-                path.name.removeprefix("disruptions_").removesuffix(".json.gz")
-            )
-            for path in snapshot_paths
-        ]
-    ).dt.tz_convert("Europe/Paris")
+    taken = pd.to_datetime(snapshot_stamps, utc=True).dt.tz_convert("Europe/Paris")
     per_day = (taken.dt.tz_localize(None).dt.normalize() - first_day).dt.days
-    reasons = latest.reason.value_counts()
     payload = {
         "updated": f"{taken.max():%Y-%m-%dT%H:%M}",
         "first_day": f"{first_day:%Y-%m-%d}",
         "snapshots_per_day": per_day.value_counts()
         .reindex(range(per_day.max() + 1), fill_value=0)
         .tolist(),
-        "reference_day": f"{REFERENCE_DAY:%Y-%m-%d}",
+        "reference_day": REFERENCE_DAY_FILE.read_text().strip(),
         "types": TYPE_ORDER,
         "reasons": sorted(reasons.index, key=lambda r: (r == NOT_STATED, -reasons[r])),
         "not_stated": NOT_STATED,
@@ -444,7 +364,7 @@ def main() -> None:
     logger.info(
         f"{len(disruptions)} disruptions ({len(messages)} PRIM messages) on "
         f"{len(lines)} bus lines, "
-        f"{len(snapshot_paths)} snapshots -> {DASHBOARD_DATA} "
+        f"{len(snapshot_stamps)} snapshots -> {DASHBOARD_DATA} "
         f"({DASHBOARD_DATA.stat().st_size / 1e3:.0f} kB)"
     )
 
