@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Île-de-France bus disruptions</title>
+  <meta name="description" content="Disruptions on Île-de-France bus lines per 100 buses, by operating company, département, type and reason, from PRIM's live feed.">
+  <link rel="stylesheet" href="dashboard.css">
+</head>
+<body>
+  <main class="viz-root">
+    <header class="page-header">
+      <h1>Disruptions on Île-de-France bus lines</h1>
+      <p class="subtitle" id="subtitle">Loading the data…</p>
+    </header>
+
+    <section class="filters" aria-label="Filters">
+      <div class="filter">
+        <span class="filter-label" id="period-label">Period</span>
+        <div class="segmented" role="radiogroup" aria-labelledby="period-label" id="period"></div>
+      </div>
+      <label class="filter">
+        <span class="filter-label">Département</span>
+        <select id="department"></select>
+      </label>
+      <label class="filter">
+        <span class="filter-label">Company</span>
+        <select id="company"></select>
+      </label>
+      <button type="button" class="link-button" id="reset" hidden>Clear filters</button>
+    </section>
+
+    <section class="tiles" id="tiles" aria-label="Key numbers"></section>
+
+    <section class="grid">
+      <figure class="card" id="card-company">
+        <figcaption>
+          <div>
+            <h2>Disruptions per 100 buses, by company</h2>
+            <p>Companies group their local operating companies. Click a bar to filter.</p>
+          </div>
+          <button type="button" class="table-toggle" aria-pressed="false">Table</button>
+        </figcaption>
+        <div class="legend" data-legend="types"></div>
+        <div class="chart"></div>
+        <div class="table-view" hidden></div>
+      </figure>
+
+      <figure class="card" id="card-department">
+        <figcaption>
+          <div>
+            <h2>Disruptions per 100 buses, by département</h2>
+            <p>Each line counts in the département holding most of its stops. Click a bar to filter.</p>
+          </div>
+          <button type="button" class="table-toggle" aria-pressed="false">Table</button>
+        </figcaption>
+        <div class="legend" data-legend="types"></div>
+        <div class="chart"></div>
+        <div class="table-view" hidden></div>
+      </figure>
+
+      <figure class="card wide" id="card-trend">
+        <figcaption>
+          <div>
+            <h2>Disruptions live each day, by type</h2>
+            <p>A disruption counts on each day a snapshot lists it while it is in effect. Hollow points mark days with fewer than 48 snapshots.</p>
+          </div>
+          <button type="button" class="table-toggle" aria-pressed="false">Table</button>
+        </figcaption>
+        <div class="legend" data-legend="types-line"></div>
+        <div class="chart"></div>
+        <div class="table-view" hidden></div>
+      </figure>
+
+      <figure class="card wide" id="card-reasons">
+        <figcaption>
+          <div>
+            <h2>Reasons given in the messages</h2>
+            <p>% of each company's disruptions; columns sorted by how often the reason appears overall.</p>
+          </div>
+          <button type="button" class="table-toggle" aria-pressed="false">Table</button>
+        </figcaption>
+        <div class="chart"></div>
+        <div class="table-view" hidden></div>
+      </figure>
+
+      <figure class="card wide" id="card-operators">
+        <figcaption>
+          <div>
+            <h2>Disruptions per 100 buses, by operating company</h2>
+            <p id="operators-note"></p>
+          </div>
+          <button type="button" class="table-toggle" aria-pressed="false">Table</button>
+        </figcaption>
+        <div class="chart"></div>
+        <div class="table-view" hidden></div>
+        <button type="button" class="link-button more" id="operators-more"></button>
+      </figure>
+
+      <section class="card wide" id="card-list" aria-labelledby="list-title">
+        <div class="card-head">
+          <div>
+            <h2 id="list-title">The disruptions</h2>
+            <p id="list-note"></p>
+          </div>
+          <input type="search" id="search" placeholder="Search a line, a word…" aria-label="Search the disruptions">
+        </div>
+        <div class="table-scroll">
+          <table class="data-table" id="list">
+            <thead>
+              <tr><th>Line</th><th>Message title</th><th>Type</th><th>Reason</th><th>Operating company</th><th>First seen</th><th>Last seen</th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <button type="button" class="link-button more" id="list-more"></button>
+      </section>
+    </section>
+
+    <footer class="method">
+      <h2>How it is computed</h2>
+      <ul>
+        <li><strong>Source.</strong> <a href="https://prim.iledefrance-mobilites.fr/en/apis/idfm-disruptions_bulk">PRIM's live disruption feed</a>, saved every 30 minutes. PRIM keeps no history, so the data starts on the first snapshot.</li>
+        <li><strong>Disruption.</strong> A message with severity <em>bloquante</em> or <em>perturbée</em> on a bus line or one of its stops. A message filed on a stop counts only on the line its title names. PRIM often files one disruption several times (once per direction, for example): messages with the same title on the same lines, live on overlapping days, count once. Road works are left out.</li>
+        <li><strong>Buses.</strong> The most bus trips in progress at the same minute on <span id="reference-day"></span>, from IDFM's timetables (GTFS), for each company, département or operating company. A disruption on several groups' lines counts once in each.</li>
+        <li><strong>Type and reason.</strong> Keyword rules on the message text, not a field PRIM fills in.</li>
+      </ul>
+      <p>Code and data notes: <a href="https://github.com/victoris93/idfm-bus-disruptions">github.com/victoris93/idfm-bus-disruptions</a>. Data: Île-de-France Mobilités (PRIM, open data).</p>
+    </footer>
+  </main>
+  <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
+  <script src="dashboard.js"></script>
+</body>
+</html>

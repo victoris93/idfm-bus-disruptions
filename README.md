@@ -3,11 +3,17 @@
 Which companies running Île-de-France bus lines have the most disruptions per bus, for
 which reasons, and is it getting worse? This repo collects the live disruption feed of
 [PRIM](https://prim.iledefrance-mobilites.fr/) (Île-de-France Mobilités' open data
-platform) every 30 minutes and draws one panel from it.
+platform) every 30 minutes and publishes a dashboard from it:
+**[victoris93.github.io/idfm-bus-disruptions](https://victoris93.github.io/idfm-bus-disruptions/)**.
 
-![Example panel, 7 Dec 2026](docs/example_panel_2026-12-07.png)
+[![The dashboard on 8 Dec 2026](docs/dashboard_2026-12-08.png)](https://victoris93.github.io/idfm-bus-disruptions/)
 
-*The panel on 7 Dec 2026, from the first snapshots. Road works are left out.*
+*The dashboard on 8 Dec 2026, after the first day of snapshots. Road works are left out.*
+
+The dashboard filters by period, département and company (click a bar to filter too),
+and every chart has a table view. A filtered view can be shared: the filters live in the
+address, for example
+[`#department=78 Yvelines&company=Keolis`](https://victoris93.github.io/idfm-bus-disruptions/#department=78%20Yvelines&company=Keolis).
 
 ## Why it collects snapshots
 
@@ -15,7 +21,7 @@ PRIM only lists disruptions that are live or announced. Once a disruption ends i
 gone: neither the `disruptions_bulk` feed nor PRIM's Navitia API (`line_reports`,
 `disruptions`, `traffic_reports`, even with `since`/`until`) returns ended ones, and IDFM
 publishes no archive of bus disruptions. So the history starts the day you start
-collecting. The panel adds a per-day trend row once the snapshots cover two days.
+collecting.
 
 ## Setup
 
@@ -25,9 +31,11 @@ PRIM, then generate a key in your developer space).
 ```bash
 echo "PRIM_API_KEY=<your key>" > .env      # git-ignored
 uv sync
-uv run fetch_prim_data.py      # line referential, stop list, GTFS (once) and one snapshot
-uv run count_buses.py          # bus trips and line départements, from the GTFS (once)
-uv run plot_perturbations.py   # -> data/prim_traffic_panel.png
+uv run fetch_prim_data.py        # line referential, stop list, GTFS (once) and one snapshot
+uv run count_buses.py            # bus trips and line départements, from the GTFS (once)
+uv run build_dashboard_data.py   # -> data/dashboard_data.json
+./publish_dashboard.sh --no-push # -> data/site/
+python3 -m http.server -d data/site   # preview at http://localhost:8000
 ```
 
 To collect every 30 minutes, add this line to your crontab (`crontab -e`):
@@ -36,8 +44,16 @@ To collect every 30 minutes, add this line to your crontab (`crontab -e`):
 */30 * * * * /path/to/idfm-bus-disruptions/update_data.sh
 ```
 
-`update_data.sh` takes one snapshot, redraws the panel and appends to
-`data/update_data.log`.
+`update_data.sh` takes one snapshot, rebuilds the dashboard's data, publishes it and
+appends to `data/update_data.log`.
+
+## Publishing
+
+`publish_dashboard.sh` copies `site/` and `data/dashboard_data.json` into `data/site/`
+and force-pushes that folder to the `gh-pages` branch, which GitHub Pages serves. The
+branch always holds a single commit, so the data, rebuilt every 30 minutes, does not pile
+up in the repository's history. The page is static: it draws every chart in the
+browser from `dashboard_data.json`, with no library.
 
 ## Data
 
@@ -52,31 +68,46 @@ folder, for example a synced drive:
 | `raw/IDFM-gtfs.zip` | IDFM timetables (GTFS), used to count buses |
 | `bus_trip_spans.parquet` | start and end of every bus trip on Tue 8 Dec 2026 |
 | `bus_line_departments.parquet` | the département of each bus line |
-| `prim_traffic_panel.png` | the panel |
+| `dashboard_data.json` | what the dashboard reads (below) |
+| `site/` | the published page |
 
-## How the panel is computed
+`dashboard_data.json` holds the disruptions (title, type, reason, lines, first and last
+time seen, and the days they were live as `[first, last]` runs of day numbers counted
+from `first_day`), the bus lines they touch, the snapshots taken each day, and the
+buses in service of every company, département and operating company, alone and crossed
+(keys `company|département|operating company`, `*` for all).
+
+## How the dashboard is computed
 
 - **Disruption**: a PRIM message with severity *bloquante* or *perturbée* on a bus line
   or one of its stops. A message filed on a stop is listed by PRIM under every line
   serving that stop; it is kept only on the line its title names
-  ("Bus 58 : Travaux …"). Messages whose reason is road works are left out.
+  ("Bus 58 : Travaux …"). PRIM often files one disruption several times (once per
+  direction, for example): messages with the same title on the same lines whose live
+  days overlap count as one. Messages whose reason is road works are left out.
+- **Live days**: a disruption counts on a day when a snapshot taken that day lists it
+  and one of its application periods covers that day. The period filter keeps the
+  disruptions live on at least one of its days.
 - **Company**: the `operatorname` of the line in IDFM's line referential, grouped by the
   start of the name (Transdev, Keolis, RATP Cap, RD = RATP Dev, Francilité, the rest as
-  "Other operators"). The ranking on the right keeps the local operating companies.
+  "Other operators"). The ranking of operating companies keeps those with at least 20
+  buses in service.
 - **Département**: each line counts in the département holding most of the stops it
-  serves (INSEE code from IDFM's stop list); the 3 lines mainly outside Île-de-France are
-  left out of that chart.
+  serves (INSEE code from IDFM's stop list); the 3 lines mainly outside Île-de-France
+  have none.
 - **Buses**: the most bus trips in progress at the same minute on Tue 8 Dec 2026, from
-  the GTFS. Buses waiting at a terminus are not counted, so this is a little below the
-  fleet.
+  the GTFS, computed for each group on its own (two groups do not peak at the same
+  minute). Buses waiting at a terminus are not counted, so this is a little below the
+  fleet. A disruption on several groups' lines counts once in each.
 - **Type and reason**: keyword rules on the message text (`TYPE_PATTERNS` and
-  `REASON_PATTERNS` in `plot_perturbations.py`); the explicit "Raison : …" or
+  `REASON_PATTERNS` in `build_dashboard_data.py`); the explicit "Raison : …" or
   "en raison de …" phrase is read first.
 
 ## Limits
 
 - No data before collection starts (see above). A live list also favours long
-  disruptions: a short incident between two snapshots is missed.
+  disruptions: a short incident between two snapshots is missed. Days with fewer than
+  48 snapshots (the first one, and today) are marked on the daily chart.
 - Type and reason come from keyword rules, not from a field PRIM fills in.
 - The bus counts come from one weekday's timetable.
 - One third-party archive of PRIM incidents exists
