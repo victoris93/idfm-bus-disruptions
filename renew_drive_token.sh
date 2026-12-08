@@ -11,6 +11,8 @@ rclone config reconnect gdrive:
 # every secret in .env at once.
 touch .env
 sed -i.bak -e 's/^export //' -e '/^RCLONE_CONFIG_GDRIVE_/d' .env && rm .env.bak
+# A last line without a newline would swallow the first line added below.
+[ -z "$(tail -c1 .env)" ] || echo >> .env
 for key in client_id client_secret token; do
   value="$(rclone config show gdrive | sed -n "s/^$key = //p")"
   echo "RCLONE_CONFIG_GDRIVE_$(echo "$key" | tr a-z A-Z)='$value'" >> .env
