@@ -996,6 +996,8 @@ const MAP_PEAKS_LABELLED = 6;
 const MAP_ORIGIN = [2.5, 48.7]; // lon, lat
 const MAP_KM = [111.32 * Math.cos((48.7 * Math.PI) / 180), 110.57]; // km per degree
 let borders = null; // loaded once, with the data
+const MAP_MAX_ZOOM = 12;
+const mapView = { k: 1, x: 0, y: 0 }; // the map's zoom and pan, kept across redraws
 
 // Spikes run from pale pink at the foot to the red of their height at the tip.
 const spikeColor = share => rampColor(0.3 + 0.7 * share).fill;
@@ -1076,75 +1078,168 @@ function renderMap(inRange) {
     svg("stop", { offset: "100%", "stop-color": spikeColor((b + 1) / BANDS) }, gradient);
   }
 
-  // The ground: a slab under the région, then the départements.
-  const path = ring => `M${ring.map(([x, y]) => `${sx(x).toFixed(1)},${sy(y).toFixed(1)}`).join("L")}Z`;
-  for (const { ring } of shapes) svg("path", { d: path(ring), transform: "translate(0,7)", fill: "#d9dbe0" }, root);
-  for (const { ring } of shapes) svg("path", { d: path(ring), fill: "#f4f5f7", stroke: "#c8cbd2", "stroke-width": 1, "stroke-linejoin": "round" }, root);
-
-  // Spikes, back to front so the nearer ones stand in front.
-  // With a city selected, its spike alone keeps its colour and is drawn last.
+  // The view: zoom k around the map, then a pan; kept across redraws. The ground
+  // zooms fully, spike heights by k^¼ so the peaks stay in the frame.
+  const view = mapView;
+  const clampView = () => {
+    view.k = Math.min(MAP_MAX_ZOOM, Math.max(1, view.k));
+    view.x = Math.min(0, Math.max(width - width * view.k, view.x));
+    view.y = Math.min(0, Math.max(height - height * view.k, view.y));
+  };
+  clampView();
+  const px = x => view.x + view.k * sx(x);
+  const py = y => view.y + view.k * sy(y);
+  const tall = value => lift(value) * view.k ** 0.25;
+  const world = svg("g", {}, root);
   const selected = state.commune && places.find(p => p.code === state.commune);
+  // Spikes back to front so the nearer ones stand in front; a selected city's alone
+  // keeps its colour and is drawn last.
   const spikes = [...places].sort((a, b) => (a === selected) - (b === selected) || b.y - a.y);
-  const marks = svg("g", {}, root);
-  for (const place of spikes) {
-    const x = sx(place.x), y = sy(place.y), h = lift(place.value);
-    const share = place.value / (top || 1);
-    const dimmed = selected && place !== selected;
-    if (h < 2) {
-      svg("circle", { cx: x, cy: y, r: 1.1, fill: dimmed ? "#dcdcdc" : "#e8a6b1" }, marks);
-      continue;
-    }
-    const half = (1.6 + 1.4 * share) * (place === selected ? 1.6 : 1);
-    const d = `M${(x - half).toFixed(1)},${y.toFixed(1)}L${x.toFixed(1)},${(y - h).toFixed(1)}L${(x + half).toFixed(1)},${y.toFixed(1)}Z`;
-    svg("path", dimmed ? { d, fill: "#c9c9c9", "fill-opacity": 0.7 }
-      : { d, fill: `url(#spike-${Math.min(BANDS - 1, Math.floor(share * BANDS))})` }, marks);
-  }
-
-  // Labels on the highest spikes, one per 10 km, and Paris for bearings.
-  const labels = [];
-  if (selected) {
-    const name = `${data.communes[selected.code].toUpperCase()} · ${oneDecimal.format(selected.value)}`;
-    labels.push({ x: sx(selected.x), y: sy(selected.y) - lift(selected.value), half: 0, name, place: selected });
-  }
-  for (const place of selected ? [] : [...places].sort((a, b) => b.value - a.value)) {
-    if (labels.length === MAP_PEAKS_LABELLED) break;
-    const name = data.communes[place.code].toUpperCase();
-    const x = sx(place.x), y = sy(place.y) - lift(place.value);
-    const half = textWidth(name, 11, 600) / 2 + 6;
-    if (labels.some(l => Math.hypot(l.place.x - place.x, l.place.y - place.y) < 10 || (Math.abs(l.x - x) < l.half + half && Math.abs(l.y - y) < 24))) continue;
-    labels.push({ x, y, half, name, place });
-  }
   const paris = shapes.find(s => s.code === "75");
-  if (paris && !labels.some(l => l.place.code.startsWith("75"))) {
-    const [px, py] = [paris.ring.reduce((a, p) => a + p[0], 0) / paris.ring.length, paris.ring.reduce((a, p) => a + p[1], 0) / paris.ring.length];
-    svgText(root, sx(px), sy(py) + 18, "PARIS", { "text-anchor": "middle", class: "relief-place" });
-  }
-  for (const { x, y, name } of labels) {
-    svg("line", { x1: x, y1: y - 3, x2: x, y2: y - 14, stroke: "#191919", "stroke-width": 1, opacity: 0.5 }, root);
-    svgText(root, x, y - 18, name, { "text-anchor": "middle", class: "relief-label halo" });
-  }
-  if (selected) svg("circle", { cx: sx(selected.x), cy: sy(selected.y), r: 6, fill: "none", stroke: "#191919", "stroke-width": 2 }, root);
+  const parisCentre = paris && [paris.ring.reduce((a, p) => a + p[0], 0) / paris.ring.length, paris.ring.reduce((a, p) => a + p[1], 0) / paris.ring.length];
 
-  // Scale: from the ground to the highest spike.
+  function draw() {
+    world.replaceChildren();
+    const path = ring => `M${ring.map(([x, y]) => `${px(x).toFixed(1)},${py(y).toFixed(1)}`).join("L")}Z`;
+    for (const { ring } of shapes) svg("path", { d: path(ring), transform: `translate(0,${7 * view.k})`, fill: "#d9dbe0" }, world);
+    for (const { ring } of shapes) svg("path", { d: path(ring), fill: "#f4f5f7", stroke: "#c8cbd2", "stroke-width": 1, "stroke-linejoin": "round" }, world);
+
+    const widen = view.k ** 0.35;
+    for (const place of spikes) {
+      const x = px(place.x), y = py(place.y), h = tall(place.value);
+      if (x < -20 || x > width + 20 || y < -20 || y - h > height + 20) continue;
+      const share = place.value / (top || 1);
+      const dimmed = selected && place !== selected;
+      if (h < 2) {
+        svg("circle", { cx: x, cy: y, r: 1.1 * widen, fill: dimmed ? "#dcdcdc" : "#e8a6b1" }, world);
+        continue;
+      }
+      const half = (1.6 + 1.4 * share) * widen * (place === selected ? 1.6 : 1);
+      const d = `M${(x - half).toFixed(1)},${y.toFixed(1)}L${x.toFixed(1)},${(y - h).toFixed(1)}L${(x + half).toFixed(1)},${y.toFixed(1)}Z`;
+      svg("path", dimmed ? { d, fill: "#c9c9c9", "fill-opacity": 0.7 }
+        : { d, fill: `url(#spike-${Math.min(BANDS - 1, Math.floor(share * BANDS))})` }, world);
+    }
+
+    // Labels on the highest spikes in view, kept apart; the selected city alone if any.
+    const labels = [];
+    const inView = place => {
+      const x = px(place.x), y = py(place.y) - tall(place.value);
+      return x > 30 && x < width - 30 && y > 20 && py(place.y) < height;
+    };
+    if (selected) {
+      labels.push({ x: px(selected.x), y: py(selected.y) - tall(selected.value), half: 0, place: selected,
+        name: `${data.communes[selected.code].toUpperCase()} · ${oneDecimal.format(selected.value)}` });
+    }
+    for (const place of selected ? [] : [...places].filter(inView).sort((a, b) => b.value - a.value)) {
+      if (labels.length === MAP_PEAKS_LABELLED) break;
+      const name = data.communes[place.code].toUpperCase();
+      const x = px(place.x), y = py(place.y) - tall(place.value);
+      const half = textWidth(name, 11, 600) / 2 + 6;
+      if (labels.some(l => Math.hypot(l.place.x - place.x, l.place.y - place.y) < 10 / view.k ||
+        (Math.abs(l.x - x) < l.half + half && Math.abs(l.y - y) < 24))) continue;
+      labels.push({ x, y, half, name, place });
+    }
+    if (parisCentre && !labels.some(l => l.place.code.startsWith("75"))) {
+      svgText(world, px(parisCentre[0]), py(parisCentre[1]) + 18, "PARIS", { "text-anchor": "middle", class: "relief-place halo" });
+    }
+    for (const { x, y, name } of labels) {
+      svg("line", { x1: x, y1: y - 3, x2: x, y2: y - 14, stroke: "#191919", "stroke-width": 1, opacity: 0.5 }, world);
+      svgText(world, x, y - 18, name, { "text-anchor": "middle", class: "relief-label halo" });
+    }
+    if (selected) svg("circle", { cx: px(selected.x), cy: py(selected.y), r: 6, fill: "none", stroke: "#191919", "stroke-width": 2 }, world);
+    zoomOut.disabled = reset.disabled = view.k <= 1;
+    zoomIn.disabled = view.k >= MAP_MAX_ZOOM;
+  }
+  let frame = 0;
+  const redraw = () => {
+    if (!frame) frame = requestAnimationFrame(() => { frame = 0; draw(); });
+  };
+  // Zoom by `factor` keeping the point (x, y) of the frame still.
+  const zoomAt = (x, y, factor) => {
+    const k = Math.min(MAP_MAX_ZOOM, Math.max(1, view.k * factor));
+    view.x = x - ((x - view.x) * k) / view.k;
+    view.y = y - ((y - view.y) * k) / view.k;
+    view.k = k;
+    clampView();
+    redraw();
+  };
+
+  // Scale: from the ground to the highest spike (at this zoom).
   const legend = svg("linearGradient", { id: "map-scale" }, defs);
   [0, 0.25, 0.5, 0.75, 1].forEach(share => svg("stop", { offset: `${share * 100}%`, "stop-color": spikeColor(share) }, legend));
   svg("rect", { x: side, y: height - 22, width: 140, height: 6, rx: 2, fill: "url(#map-scale)" }, root);
   svgText(root, side, height - 28, t("per100"), { class: "relief-place", "text-anchor": "start" });
   svgText(root, side + 146, height - 16, oneDecimal.format(top), { class: "relief-place", "text-anchor": "start" });
 
-  // Hover: the nearest city to the pointer, at its foot or tip; click: filter on it.
-  const nearest = event => {
+  // Zoom buttons, over the top right corner.
+  const controls = element("div", "map-zoom");
+  const button = (text, title, onClick) => {
+    const b = element("button", "", text);
+    b.type = "button";
+    b.title = title;
+    b.setAttribute("aria-label", title);
+    b.addEventListener("click", onClick);
+    controls.appendChild(b);
+    return b;
+  };
+  const zoomIn = button("+", t("mapZoomIn"), () => zoomAt(width / 2, height / 2, 2));
+  const zoomOut = button("−", t("mapZoomOut"), () => zoomAt(width / 2, height / 2, 0.5));
+  const reset = button("⟲", t("mapZoomReset"), () => {
+    Object.assign(view, { k: 1, x: 0, y: 0 });
+    redraw();
+  });
+  const hint = element("div", "map-hint", t("mapZoomHint"));
+
+  // Pointer: hover the nearest city, drag to pan, pinch or Ctrl/⌘ + wheel to zoom,
+  // double-click to zoom in, click a city to select it.
+  const local = event => {
     const box = root.getBoundingClientRect();
-    const px = event.clientX - box.left, py = event.clientY - box.top;
+    return [event.clientX - box.left, event.clientY - box.top];
+  };
+  const nearest = event => {
+    const [x0p, y0p] = local(event);
     let best = null, bestDistance = 16;
     for (const place of places) {
-      const x = sx(place.x), y = sy(place.y), h = lift(place.value);
-      const distance = Math.hypot(x - px, Math.max(y - h - py, 0, py - y));
+      const x = px(place.x), y = py(place.y), h = tall(place.value);
+      const distance = Math.hypot(x - x0p, Math.max(y - h - y0p, 0, y0p - y));
       if (distance < bestDistance) [best, bestDistance] = [place, distance];
     }
     return best;
   };
+  const pointers = new Map();
+  let drag = null, pinch = null, moved = false;
+  root.addEventListener("pointerdown", event => {
+    pointers.set(event.pointerId, local(event));
+    if (pointers.size === 1) {
+      drag = { start: local(event), view: { ...view } };
+      moved = false;
+    } else if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      pinch = { distance: Math.hypot(a[0] - b[0], a[1] - b[1]), k: view.k };
+      drag = null;
+    }
+  });
   root.addEventListener("pointermove", event => {
+    if (pointers.has(event.pointerId)) pointers.set(event.pointerId, local(event));
+    if (pinch && pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      const distance = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      zoomAt((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (pinch.k * distance) / pinch.distance / view.k);
+      moved = true;
+      return hideTip();
+    }
+    if (drag) {
+      const [x, y] = local(event);
+      const [dx, dy] = [x - drag.start[0], y - drag.start[1]];
+      if (Math.hypot(dx, dy) > 4) moved = true;
+      if (moved && view.k > 1) {
+        root.setPointerCapture?.(event.pointerId);
+        Object.assign(view, { x: drag.view.x + dx, y: drag.view.y + dy });
+        clampView();
+        redraw();
+        return hideTip();
+      }
+    }
     const place = nearest(event);
     if (!place) return hideTip();
     showTip(event, {
@@ -1156,13 +1251,41 @@ function renderMap(inRange) {
       foot: t("mapTip", { disruptions: whole.format(place.disruptions), buses: whole.format(place.buses) }),
     });
   });
-  root.addEventListener("pointerleave", hideTip);
+  const release = event => {
+    pointers.delete(event.pointerId);
+    if (pointers.size < 2) pinch = null;
+    if (!pointers.size) drag = null;
+  };
+  root.addEventListener("pointerup", release);
+  root.addEventListener("pointercancel", release);
+  root.addEventListener("pointerleave", event => {
+    release(event);
+    hideTip();
+  });
+  root.addEventListener("wheel", event => {
+    if (!event.ctrlKey && !event.metaKey) {
+      hint.classList.add("shown");
+      clearTimeout(hint.timer);
+      hint.timer = setTimeout(() => hint.classList.remove("shown"), 1200);
+      return;
+    }
+    event.preventDefault();
+    const [x, y] = local(event);
+    zoomAt(x, y, Math.exp(-event.deltaY * (event.deltaMode === 1 ? 0.05 : 0.0025)));
+  }, { passive: false });
+  root.addEventListener("dblclick", event => {
+    event.preventDefault();
+    const [x, y] = local(event);
+    zoomAt(x, y, event.shiftKey ? 0.5 : 2);
+  });
   root.addEventListener("click", event => {
+    if (moved) return;
     const place = nearest(event);
     // Clicking the selected city again clears the selection.
     if (place) setFilters({ commune: place.code === state.commune ? "" : place.code, department: "" });
   });
-  container.replaceChildren(root);
+  draw();
+  container.replaceChildren(root, controls, hint);
 }
 
 // ---------- state and wiring ----------

@@ -309,7 +309,24 @@ h2 {
   border-radius: 10px;
   background: radial-gradient(ellipse at 50% 40%, #ffffff 0%, #eef0f3 80%);
 }
-#card-map svg { cursor: pointer; display: block; }
+#card-map .chart { position: relative; overflow: hidden; }
+#card-map svg { cursor: grab; display: block; overflow: hidden; touch-action: pan-x pan-y; user-select: none; }
+#card-map svg:active { cursor: grabbing; }
+.map-zoom { position: absolute; top: 10px; right: 10px; display: flex; flex-direction: column; gap: 4px; }
+.map-zoom button {
+  width: 30px; height: 30px; padding: 0;
+  border: 1px solid var(--border); border-radius: 6px;
+  background: #ffffff; color: #191919; font: 600 16px/1 "Fira Sans", system-ui, sans-serif;
+  cursor: pointer;
+}
+.map-zoom button:hover:not(:disabled) { background: #f2f2f2; }
+.map-zoom button:disabled { color: #bbbbbb; cursor: default; }
+.map-hint {
+  position: absolute; left: 50%; top: 12px; transform: translateX(-50%);
+  padding: 5px 10px; border-radius: 6px; background: rgba(25, 25, 25, 0.82); color: #ffffff;
+  font-size: 12px; pointer-events: none; opacity: 0; transition: opacity 0.2s;
+}
+.map-hint.shown { opacity: 1; }
 .chart text.relief-label { fill: #191919; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; }
 .chart text.relief-place { fill: #666666; font-size: 11px; letter-spacing: 0.04em; }
 

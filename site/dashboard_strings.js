@@ -103,12 +103,16 @@ const STRINGS = {
     mapTitle: "Disruptions per 100 buses, across Île-de-France",
     mapNote: v =>
       `Each spike is a city, as tall as the disruptions per 100 buses on the lines serving it and its neighbours (within about 2 km). ` +
-      `The highest reaches ${v.peak}. Period and company filters apply; click a spike, or pick a city above, to highlight it and filter the page; click it again to clear.`,
+      `The highest reaches ${v.peak}. Period and company filters apply. Zoom with Ctrl or ⌘ + scroll, a pinch, a double-click or the buttons, and drag to move. Click a spike, or pick a city above, to highlight it and filter the page; click it again to clear.`,
     mapAria: "Relief map of disruptions per 100 buses across Île-de-France",
     mapTip: v => `${v.disruptions} disruptions, ${v.buses} buses in service`,
     mapOwnRate: "per 100 buses in the city",
     mapAroundRate: "per 100 buses around it (spike)",
     mapTableNote: v => `Cities with at least ${v.min} buses in service`,
+    mapZoomIn: "Zoom in",
+    mapZoomOut: "Zoom out",
+    mapZoomReset: "Show all of Île-de-France",
+    mapZoomHint: "Ctrl or ⌘ + scroll to zoom; pinch on a touch screen",
     distanceTitle: "Disruptions per 100 buses, by distance from central Paris",
     distanceNote: v =>
       `Each dot is a city, placed by how far its centre is from Paris 1er, coloured by its most frequent reason and sized by the buses serving it. ` +
@@ -223,12 +227,16 @@ const STRINGS = {
     mapTitle: "Perturbations pour 100 bus, sur toute l'Île-de-France",
     mapNote: v =>
       `Chaque pic est une commune, aussi haut que le nombre de perturbations pour 100 bus sur les lignes qui la desservent, elle et ses voisines (à 2 km environ). ` +
-      `Le plus haut atteint ${v.peak}. Les filtres de période et de groupe s'appliquent ; cliquez sur un pic, ou choisissez une commune plus haut, pour la mettre en évidence et filtrer la page ; cliquez à nouveau pour annuler.`,
+      `Le plus haut atteint ${v.peak}. Les filtres de période et de groupe s'appliquent. Zoomez avec Ctrl ou ⌘ + molette, en pinçant, d'un double-clic ou avec les boutons, et faites glisser pour vous déplacer. Cliquez sur un pic, ou choisissez une commune plus haut, pour la mettre en évidence et filtrer la page ; cliquez à nouveau pour annuler.`,
     mapAria: "Carte en relief des perturbations pour 100 bus en Île-de-France",
     mapTip: v => `${v.disruptions} perturbations, ${v.buses} bus en service`,
     mapOwnRate: "pour 100 bus dans la commune",
     mapAroundRate: "pour 100 bus autour (pic)",
     mapTableNote: v => `Communes ayant au moins ${v.min} bus en service`,
+    mapZoomIn: "Zoomer",
+    mapZoomOut: "Dézoomer",
+    mapZoomReset: "Revoir toute l'Île-de-France",
+    mapZoomHint: "Ctrl ou ⌘ + molette pour zoomer ; pincer sur écran tactile",
     distanceTitle: "Perturbations pour 100 bus, selon la distance au centre de Paris",
     distanceNote: v =>
       `Chaque point est une commune, placée selon la distance de son centre à Paris 1er, colorée selon son motif le plus fréquent et dimensionnée selon les bus qui la desservent. ` +
