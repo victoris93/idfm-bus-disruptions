@@ -307,11 +307,11 @@ h2 {
 .chart text.halo { paint-order: stroke; stroke: #ffffff; stroke-width: 3px; stroke-linejoin: round; }
 #card-map .chart {
   border-radius: 10px;
-  background: radial-gradient(ellipse at 50% 40%, #1b1f2a 0%, #0b0d12 75%);
+  background: radial-gradient(ellipse at 50% 40%, #ffffff 0%, #eef0f3 80%);
 }
 #card-map svg { cursor: pointer; display: block; }
-.chart text.relief-label { fill: #ffffff; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; }
-.chart text.relief-place { fill: #9aa0ad; font-size: 11px; letter-spacing: 0.04em; }
+.chart text.relief-label { fill: #191919; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; }
+.chart text.relief-place { fill: #666666; font-size: 11px; letter-spacing: 0.04em; }
 
 .chart .mark { cursor: pointer; }
 .chart .mark:hover,

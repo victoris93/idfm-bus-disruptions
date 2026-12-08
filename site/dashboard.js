@@ -699,15 +699,10 @@ const MAP_TILT = 0.55; // 1 would be the ground seen from straight above
 const MAP_PEAKS_LABELLED = 6;
 const MAP_ORIGIN = [2.5, 48.7]; // lon, lat
 const MAP_KM = [111.32 * Math.cos((48.7 * Math.PI) / 180), 110.57]; // km per degree
-const FIRE = ["#4a0d1c", "#8f1029", "#d61f45", "#ff4d4d", "#ff8a3d", "#ffc14d", "#fff1c2"];
 let borders = null; // loaded once, with the data
 
-function fireColor(share) {
-  const position = Math.max(0, Math.min(1, share)) * (FIRE.length - 1);
-  const i = Math.min(FIRE.length - 2, Math.floor(position));
-  const [a, b] = [FIRE[i], FIRE[i + 1]].map(hex => [1, 3, 5].map(k => parseInt(hex.slice(k, k + 2), 16)));
-  return `rgb(${a.map((c, k) => Math.round(c + (b[k] - c) * (position - i))).join(",")})`;
-}
+// Spikes run from pale pink at the foot to the red of their height at the tip.
+const spikeColor = share => rampColor(0.3 + 0.7 * share).fill;
 
 const toKm = ([lon, lat]) => [(lon - MAP_ORIGIN[0]) * MAP_KM[0], (lat - MAP_ORIGIN[1]) * MAP_KM[1]];
 
@@ -777,35 +772,31 @@ function renderMap(inRange) {
   const sy = y => margin + depth(y);
   const root = svg("svg", { width, height, role: "img", "aria-label": t("mapAria"), class: "relief" });
   const defs = svg("defs", {}, root);
-  const glow = svg("filter", { id: "map-glow", x: "-50%", y: "-10%", width: "200%", height: "120%" }, defs);
-  svg("feGaussianBlur", { stdDeviation: 1.6 }, glow);
   // One gradient per height band: dark at the foot, the band's colour at the tip.
   const BANDS = 10;
   for (let b = 0; b < BANDS; b += 1) {
     const gradient = svg("linearGradient", { id: `spike-${b}`, x1: 0, y1: 1, x2: 0, y2: 0 }, defs);
-    svg("stop", { offset: "0%", "stop-color": FIRE[0] }, gradient);
-    svg("stop", { offset: "100%", "stop-color": fireColor((b + 1) / BANDS) }, gradient);
+    svg("stop", { offset: "0%", "stop-color": SEQUENTIAL[1] }, gradient);
+    svg("stop", { offset: "100%", "stop-color": spikeColor((b + 1) / BANDS) }, gradient);
   }
 
   // The ground: a slab under the région, then the départements.
   const path = ring => `M${ring.map(([x, y]) => `${sx(x).toFixed(1)},${sy(y).toFixed(1)}`).join("L")}Z`;
-  for (const { ring } of shapes) svg("path", { d: path(ring), transform: "translate(0,7)", fill: "#05060a" }, root);
-  for (const { ring } of shapes) svg("path", { d: path(ring), fill: "#171a22", stroke: "#2e3340", "stroke-width": 1, "stroke-linejoin": "round" }, root);
+  for (const { ring } of shapes) svg("path", { d: path(ring), transform: "translate(0,7)", fill: "#d9dbe0" }, root);
+  for (const { ring } of shapes) svg("path", { d: path(ring), fill: "#f4f5f7", stroke: "#c8cbd2", "stroke-width": 1, "stroke-linejoin": "round" }, root);
 
   // Spikes, back to front so the nearer ones stand in front.
   const spikes = [...places].sort((a, b) => b.y - a.y);
-  const glows = svg("g", { filter: "url(#map-glow)", opacity: 0.35 }, root);
   const marks = svg("g", {}, root);
   for (const place of spikes) {
     const x = sx(place.x), y = sy(place.y), h = lift(place.value);
     const share = place.value / (top || 1);
     if (h < 2) {
-      svg("circle", { cx: x, cy: y, r: 1.1, fill: "#5a1a26" }, marks);
+      svg("circle", { cx: x, cy: y, r: 1.1, fill: "#e8a6b1" }, marks);
       continue;
     }
     const half = 1.6 + 1.4 * share;
     const d = `M${(x - half).toFixed(1)},${y.toFixed(1)}L${x.toFixed(1)},${(y - h).toFixed(1)}L${(x + half).toFixed(1)},${y.toFixed(1)}Z`;
-    if (share > 0.5) svg("path", { d, fill: fireColor(share) }, glows);
     svg("path", { d, fill: `url(#spike-${Math.min(BANDS - 1, Math.floor(share * BANDS))})` }, marks);
   }
 
@@ -825,15 +816,15 @@ function renderMap(inRange) {
     svgText(root, sx(px), sy(py) + 18, "PARIS", { "text-anchor": "middle", class: "relief-place" });
   }
   for (const { x, y, name } of labels) {
-    svg("line", { x1: x, y1: y - 3, x2: x, y2: y - 14, stroke: "#ffffff", "stroke-width": 1, opacity: 0.7 }, root);
-    svgText(root, x, y - 18, name, { "text-anchor": "middle", class: "relief-label" });
+    svg("line", { x1: x, y1: y - 3, x2: x, y2: y - 14, stroke: "#191919", "stroke-width": 1, opacity: 0.5 }, root);
+    svgText(root, x, y - 18, name, { "text-anchor": "middle", class: "relief-label halo" });
   }
   const selected = state.commune && places.find(p => p.code === state.commune);
-  if (selected) svg("circle", { cx: sx(selected.x), cy: sy(selected.y), r: 6, fill: "none", stroke: "#ffffff", "stroke-width": 2 }, root);
+  if (selected) svg("circle", { cx: sx(selected.x), cy: sy(selected.y), r: 6, fill: "none", stroke: "#191919", "stroke-width": 2 }, root);
 
   // Scale: from the ground to the highest spike.
   const legend = svg("linearGradient", { id: "map-scale" }, defs);
-  FIRE.forEach((hex, i) => svg("stop", { offset: `${(i / (FIRE.length - 1)) * 100}%`, "stop-color": hex }, legend));
+  [0, 0.25, 0.5, 0.75, 1].forEach(share => svg("stop", { offset: `${share * 100}%`, "stop-color": spikeColor(share) }, legend));
   svg("rect", { x: side, y: height - 22, width: 140, height: 6, rx: 2, fill: "url(#map-scale)" }, root);
   svgText(root, side, height - 28, t("per100"), { class: "relief-place", "text-anchor": "start" });
   svgText(root, side + 146, height - 16, oneDecimal.format(top), { class: "relief-place", "text-anchor": "start" });
