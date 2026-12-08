@@ -530,6 +530,95 @@ function renderReasons(inRange, companyOrder) {
   container.replaceChildren(root);
 }
 
+// Departures a disruption cancels on the days of [first, last] it is live.
+function cancelledIn(disruption, [first, last]) {
+  if (!disruption.cancelled) return 0;
+  let days = 0;
+  for (const [a, b] of disruption.days) days += Math.max(0, Math.min(b, last) - Math.max(a, first) + 1);
+  return days * disruption.cancelled;
+}
+
+function renderCancelDays(slice, [first, last]) {
+  const card = document.getElementById("card-cancel-days");
+  const container = card.querySelector(".chart");
+  const days = Array.from({ length: last - first + 1 }, (_, i) => first + i);
+  const counts = days.map(day => slice.reduce((sum, d) => sum + cancelledIn(d, [day, day]), 0));
+  fillTable(card.querySelector(".table-view"),
+    [{ label: t("day") }, { label: t("snapshots"), number: true }, { label: t("cancelled"), number: true }],
+    days.map((day, i) => [dayLabel(day), whole.format(data.snapshots_per_day[day]), whole.format(counts[i])]));
+
+  const width = container.clientWidth;
+  const height = 240;
+  const left = 40, bottom = 26, top = 10;
+  const axis = niceAxis(Math.max(1, ...counts));
+  const plotWidth = width - left - 8;
+  const step = plotWidth / days.length;
+  const y = value => top + (1 - value / axis.top) * (height - top - bottom);
+  const root = svg("svg", { width, height, role: "img", "aria-label": t("cancelDaysTitle") });
+  for (const tick of axis.values) {
+    svg("line", { x1: left, x2: width - 8, y1: y(tick), y2: y(tick), stroke: tick === 0 ? AXIS : GRID }, root);
+    svgText(root, left - 8, y(tick) + 4, axis.format(tick), { class: "tick", "text-anchor": "end" });
+  }
+  const labelEvery = Math.ceil(days.length / Math.max(1, Math.floor(plotWidth / 70)));
+  days.forEach((day, i) => {
+    const partial = data.snapshots_per_day[day] < FULL_DAY_SNAPSHOTS;
+    const x = left + i * step + step * 0.15;
+    const bar = svg("rect", {
+      x, y: y(counts[i]), width: Math.max(1, step * 0.7), height: y(0) - y(counts[i]),
+      fill: TYPE_COLORS[1], opacity: partial ? 0.45 : 1, class: "mark", tabindex: "0",
+      "aria-label": `${dayLabel(day)}: ${whole.format(counts[i])} ${t("cancelledShort")}`,
+    }, root);
+    if (counts[i] > 0 && step > 26) svgText(root, x + step * 0.35, y(counts[i]) - 5, whole.format(counts[i]), { class: "tick", "text-anchor": "middle" });
+    if (i % labelEvery === 0) svgText(root, x + step * 0.35, height - 8, dayLabel(day), { class: "tick", "text-anchor": "middle" });
+    const tip = { head: t("trendTip", { day: dayLabel(day), snapshots: data.snapshots_per_day[day] }), rows: [{ value: whole.format(counts[i]), label: t("cancelledShort"), color: TYPE_COLORS[1] }] };
+    bar.addEventListener("pointermove", event => showTip(event, tip));
+    bar.addEventListener("pointerleave", hideTip);
+    bar.addEventListener("focus", () => showTipAt(bar, tip));
+    bar.addEventListener("blur", hideTip);
+  });
+  container.replaceChildren(root);
+}
+
+function renderCancelCompanies(inRange, range) {
+  const card = document.getElementById("card-cancel-companies");
+  const filters = placeFilters();
+  const days = range[1] - range[0] + 1;
+  const departures = new Map();
+  for (const disruption of inRange) {
+    const cancelled = cancelledIn(disruption, range);
+    if (!cancelled) continue;
+    const companies = new Set(disruption.lineObjects.filter(line => lineMatches(line, filters)).map(line => line.company));
+    for (const company of companies) departures.set(company, (departures.get(company) || 0) + cancelled);
+  }
+  const rows = data.companies
+    .map(company => ({ company, buses: buses(`c:${company}`, whereKey()), departures: departures.get(company) || 0 }))
+    .filter(row => row.buses > 0)
+    .map(row => {
+      const value = rate(row.departures, row.buses) / days;
+      return {
+        key: row.company,
+        label: label(row.company),
+        total: value,
+        dimmed: Boolean(state.company) && row.company !== state.company,
+        segments: [{ value, color: TYPE_COLORS[1] }],
+        tip: {
+          head: `${label(row.company)} · ${oneDecimal.format(value)} ${t("perDayPer100")}`,
+          rows: [],
+          foot: t("cancelRowFoot", { departures: whole.format(row.departures), days, buses: whole.format(row.buses) }),
+        },
+        table: [label(row.company), whole.format(row.departures), whole.format(row.buses), oneDecimal.format(value)],
+      };
+    })
+    .sort((a, b) => b.total - a.total);
+  barChart(card.querySelector(".chart"), rows, {
+    axisTitle: t("axisCancelRate", { where: placeLabel() }),
+    onClick: key => setFilters({ company: state.company === key && !state.operator ? "" : key, operator: "" }),
+  });
+  fillTable(card.querySelector(".table-view"),
+    [{ label: t("companyColumn") }, { label: t("cancelled"), number: true }, { label: t("buses"), number: true }, { label: t("perDayPer100"), number: true }],
+    rows.map(row => row.table));
+}
+
 function renderTrend(slice, [first, last]) {
   const card = document.getElementById("card-trend");
   const container = card.querySelector(".chart");
@@ -626,7 +715,7 @@ function renderTrend(slice, [first, last]) {
 
 // ---------- tiles and list ----------
 
-function renderTiles(slice) {
+function renderTiles(slice, range) {
   const busCount = buses(whoKey(), whereKey());
   const byType = data.types.map(() => 0);
   const byReason = new Map();
@@ -647,9 +736,12 @@ function renderTiles(slice) {
         none: t("pct", percent(byReason.get(data.not_stated) || 0, slice.length)),
       }) : ""],
   ];
+  const cancelled = slice.reduce((sum, d) => sum + cancelledIn(d, range), 0);
+  tiles.splice(2, 0, [t("cancelled"), whole.format(cancelled),
+    t("tileCancelNote", { perDay: oneDecimal.format(cancelled / (range[1] - range[0] + 1)) })]);
   document.getElementById("tiles").replaceChildren(...tiles.map(([label, value, note], i) => {
     const tile = element("div", "tile");
-    tile.append(element("div", "tile-label", label), element("div", `tile-value${i >= 2 ? " text" : ""}`, value), element("div", "tile-note", note));
+    tile.append(element("div", "tile-label", label), element("div", `tile-value${i >= 3 ? " text" : ""}`, value), element("div", "tile-note", note));
     return tile;
   }));
 }
@@ -876,11 +968,13 @@ function render() {
   for (const combo of comboboxes) combo.refresh();
   document.getElementById("reset").hidden = !state.department && !state.commune && !state.company && !state.operator && state.period === "all";
 
-  renderTiles(slice);
+  renderTiles(slice, range);
   const companyOrder = renderCompanies(inRange);
   renderDepartments(inRange);
   renderTrend(slice, range);
   renderReasons(inRange, companyOrder);
+  renderCancelDays(slice, range);
+  renderCancelCompanies(inRange, range);
   renderOperators(inRange);
   renderList(slice);
   renderMap(inRange);

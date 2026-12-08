@@ -129,6 +129,9 @@ served by bus, the snapshots taken each day, and the buses in service of every
 - **Type and reason**: keyword rules on the message text (`TYPE_PATTERNS` and
   `REASON_PATTERNS` in `build_dashboard_data.py`); the explicit "Raison : …" or
   "en raison de …" phrase is read first.
+- **Cancelled departures**: the departure times a cancellation message lists
+  ("06h57, 07h21…"), counted once per day the message is live, copies merged; times
+  bounding a period ("de 9h30 à 12h30", "à partir de 20h") are left out.
 
 ## Limits
 
@@ -136,6 +139,9 @@ served by bus, the snapshots taken each day, and the buses in service of every
   disruptions: a short incident between two snapshots is missed. Days with fewer than
   48 snapshots (the first one, and today) are marked on the daily chart.
 - Type and reason come from keyword rules, not from a field PRIM fills in.
+- Cancelled departures are only those a message lists by time: cancellations without a
+  message, or announced as "some departures", are not counted. Only the latest text of
+  an updated message is kept.
 - The bus counts come from one weekday's timetable, recounted each month.
 - One third-party archive of PRIM incidents exists
   ([Suivi-trafic-IDF](https://github.com/L59Kcvot/Suivi-trafic-IDF), since 26 Sept 2026),

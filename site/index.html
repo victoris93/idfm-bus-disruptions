@@ -106,6 +106,30 @@
         <div class="table-view" hidden></div>
       </figure>
 
+      <figure class="card" id="card-cancel-days">
+        <figcaption>
+          <div>
+            <h2 data-i18n="cancelDaysTitle">Departures cancelled each day</h2>
+            <p data-i18n="cancelDaysNote">Departures listed in the cancellation messages, on each day the message is in effect. Lighter bars mark days with fewer than 48 snapshots.</p>
+          </div>
+          <button type="button" class="table-toggle" aria-pressed="false" data-i18n="table">Table</button>
+        </figcaption>
+        <div class="chart"></div>
+        <div class="table-view" hidden></div>
+      </figure>
+
+      <figure class="card" id="card-cancel-companies">
+        <figcaption>
+          <div>
+            <h2 data-i18n="cancelCompaniesTitle">Departures cancelled per 100 buses a day, by company</h2>
+            <p data-i18n="cancelCompaniesNote">Cancelled departures in the period, divided by the days in it and by the company's buses in service. Click a bar to filter.</p>
+          </div>
+          <button type="button" class="table-toggle" aria-pressed="false" data-i18n="table">Table</button>
+        </figcaption>
+        <div class="chart"></div>
+        <div class="table-view" hidden></div>
+      </figure>
+
       <figure class="card" id="card-operators">
         <figcaption>
           <div>
@@ -165,6 +189,7 @@
           <li><strong>City.</strong> A city's disruptions and buses are those of the bus lines serving it (one or more of their stops is in the city).</li>
           <li><strong>Buses.</strong> The most bus trips in progress at the same minute on <span class="reference-day"></span>, from IDFM's timetables (GTFS), for each company, département, city or operating company. A disruption on several groups' lines counts once in each.</li>
           <li><strong>Type and reason.</strong> Keyword rules on the message text, not a field PRIM fills in.</li>
+          <li><strong>Cancelled departures.</strong> The departure times a cancellation message lists (“Départs de Gare d'Argenteuil : 06h57, 07h21…”), counted on each day the message is in effect; times bounding a period (“de 9h30 à 12h30”) are left out. Departures cancelled without a message are not seen.</li>
         </ul>
         <p>Code and data notes: <a href="https://github.com/victoris93/idfm-bus-disruptions">github.com/victoris93/idfm-bus-disruptions</a>. Data: Île-de-France Mobilités (PRIM, open data). Map borders: <a href="https://github.com/gregoiredavid/france-geojson">france-geojson</a> (IGN data).</p>
       </div>
@@ -175,6 +200,7 @@
           <li><strong>Commune.</strong> Les perturbations et les bus d'une commune sont ceux des lignes de bus qui la desservent (au moins un de leurs arrêts est dans la commune).</li>
           <li><strong>Bus.</strong> Le plus grand nombre de courses de bus en cours à la même minute le <span class="reference-day"></span>, d'après les horaires d'IDFM (GTFS), pour chaque groupe, département, commune ou exploitant. Une perturbation sur les lignes de plusieurs groupes compte une fois dans chacun.</li>
           <li><strong>Type et motif.</strong> Des règles de mots-clés appliquées au texte du message, et non un champ rempli par PRIM.</li>
+          <li><strong>Départs supprimés.</strong> Les horaires de départ qu'un message de suppression liste (« Départs de Gare d'Argenteuil : 06h57, 07h21… »), comptés chaque jour où le message est en vigueur ; les horaires qui bornent une période (« de 9h30 à 12h30 ») sont exclus. Les départs supprimés sans message ne sont pas vus.</li>
         </ul>
         <p>Code et notes sur les données : <a href="https://github.com/victoris93/idfm-bus-disruptions">github.com/victoris93/idfm-bus-disruptions</a>. Données : Île-de-France Mobilités (PRIM, open data). Contours de la carte : <a href="https://github.com/gregoiredavid/france-geojson">france-geojson</a> (données IGN).</p>
       </div>

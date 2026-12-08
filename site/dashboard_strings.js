@@ -90,6 +90,16 @@ const STRINGS = {
       `${v.n} disruption${v.count === 1 ? "" : "s"} ${v.query ? "match the search" : "in the period and filters"}; latest seen first.`,
     showMore: v => `Show ${v.n} more`,
     stamp: v => `${v.day}, ${v.time}`,
+    cancelDaysTitle: "Departures cancelled each day",
+    cancelDaysNote: "Departures listed in the cancellation messages, on each day the message is in effect. Lighter bars mark days with fewer than 48 snapshots.",
+    cancelCompaniesTitle: "Departures cancelled per 100 buses a day, by company",
+    cancelCompaniesNote: "Cancelled departures in the period, divided by the days in it and by the company's buses in service. Click a bar to filter.",
+    cancelled: "Cancelled departures",
+    cancelledShort: "cancelled departures",
+    perDayPer100: "per 100 buses a day",
+    axisCancelRate: v => `Cancelled departures per 100 buses a day${v.where ? `, ${v.where}` : ""}`,
+    cancelRowFoot: v => `${v.departures} cancelled departures over ${v.days} days, ${v.buses} buses in service`,
+    tileCancelNote: v => `listed in the messages; ${v.perDay} a day on average`,
     mapTitle: "Disruptions per 100 buses, across Île-de-France",
     mapNote: v =>
       `Each spike is a city, as tall as the disruptions per 100 buses on the lines serving it and its neighbours (within about 2 km). ` +
@@ -184,6 +194,16 @@ const STRINGS = {
       `${v.n} perturbation${v.count === 1 ? "" : "s"} ${v.query ? (v.count === 1 ? "correspond à la recherche" : "correspondent à la recherche") : "sur la période et les filtres"} ; les plus récentes d'abord.`,
     showMore: v => `Afficher ${v.n} de plus`,
     stamp: v => `${v.day} à ${v.time}`,
+    cancelDaysTitle: "Départs supprimés chaque jour",
+    cancelDaysNote: "Départs listés dans les messages de suppression, chaque jour où le message est en vigueur. Les barres claires marquent les jours de moins de 48 relevés.",
+    cancelCompaniesTitle: "Départs supprimés pour 100 bus par jour, par groupe",
+    cancelCompaniesNote: "Départs supprimés sur la période, divisés par son nombre de jours et par les bus en service du groupe. Cliquez sur une barre pour filtrer.",
+    cancelled: "Départs supprimés",
+    cancelledShort: "départs supprimés",
+    perDayPer100: "pour 100 bus par jour",
+    axisCancelRate: v => `Départs supprimés pour 100 bus par jour${v.where ? `, ${v.where}` : ""}`,
+    cancelRowFoot: v => `${v.departures} départs supprimés sur ${v.days} jours, ${v.buses} bus en service`,
+    tileCancelNote: v => `listés dans les messages ; ${v.perDay} par jour en moyenne`,
     mapTitle: "Perturbations pour 100 bus, sur toute l'Île-de-France",
     mapNote: v =>
       `Chaque pic est une commune, aussi haut que le nombre de perturbations pour 100 bus sur les lignes qui la desservent, elle et ses voisines (à 2 km environ). ` +

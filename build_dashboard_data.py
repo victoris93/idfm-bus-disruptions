@@ -132,6 +132,25 @@ EXPLICIT_REASON = re.compile(
     r"|suite (?:à la |à l'|à l’|à |au |aux )([^,.;:]+)"
 )
 
+CANCELLED = "Cancelled departures"
+# Departure times in a cancellation message: "16h42", "07:06", "9 h 30".
+DEPARTURE_TIME = re.compile(r"\b([01]?\d|2[0-3])\s?[h:]\s?([0-5]\d)\b")
+# Times that bound a period rather than name a departure: "de 9h30 à 12h30",
+# "entre 9h et 12h", "à partir de 20h00", "jusqu'à 22h00", "dès 6h00"...
+TIME = r"\d{1,2}\s?[h:]\s?\d{0,2}"
+NOT_DEPARTURES = re.compile(
+    rf"(?:\b(?:de|entre|depuis)\s+{TIME}\s*(?:à|a|et|jusqu['’]à)\s*{TIME})"
+    rf"|(?:(?:à partir de|a partir de|jusqu['’]à|jusqu['’]a|dès|des|après|avant|vers)\s+{TIME})",
+    re.IGNORECASE,
+)
+
+
+def cancelled_departures(text: str) -> set[str]:
+    """Return the departure times a cancellation message lists, as HH:MM."""
+    text = NOT_DEPARTURES.sub(" ", text)
+    return {f"{int(h):02d}:{m}" for h, m in DEPARTURE_TIME.findall(text)}
+
+
 # Bus counts are kept for every pair (who runs the buses, where), keyed "who|where":
 # who is "*", "c:<company>" or "o:<operating company>", where is "*", "d:<département>"
 # or "m:<INSEE commune code>".
@@ -223,8 +242,9 @@ def merge_copies(messages: list[dict]) -> list[dict]:
 
     PRIM often files a disruption once per direction or once per day ("Bus 235 :
     Mesures de sécurité" twice a night). Messages with the same title on the same
-    lines whose live days overlap become one disruption: their days are joined, and
-    the type, reason and severity of the copy seen last are kept.
+    lines whose live days overlap become one disruption: their days and cancelled
+    departure times are joined, and the type, reason and severity of the copy seen last
+    are kept.
     """
     messages = sorted(
         messages,
@@ -242,6 +262,7 @@ def merge_copies(messages: list[dict]) -> list[dict]:
             previous["days"] = sorted(set(previous["days"]) | set(message["days"]))
             previous["first_seen"] = min(previous["first_seen"], message["first_seen"])
             previous["messages"] += 1
+            previous["departures"] = previous["departures"] | message["departures"]
             if message["last_seen"] > previous["last_seen"]:
                 for field in ("last_seen", "severity", "type", "reason"):
                     previous[field] = message[field]
@@ -293,6 +314,11 @@ def main() -> None:
             "severity": item.severity,
             "type": item.type,
             "reason": item.reason,
+            "departures": (
+                cancelled_departures(f"{item.title} {item.message}")
+                if item.type == CANCELLED
+                else set()
+            ),
             "first_seen": f"{item.first_seen:%Y-%m-%dT%H:%M}",
             "last_seen": f"{item.last_seen:%Y-%m-%dT%H:%M}",
             "days": sorted(
@@ -305,6 +331,10 @@ def main() -> None:
     disruptions = merge_copies(messages)
     for disruption in disruptions:
         disruption["days"] = day_runs(disruption["days"])
+        # Departures cancelled on each day the disruption is live.
+        departures = disruption.pop("departures")
+        if departures:
+            disruption["cancelled"] = len(departures)
     line_communes = pd.read_parquet(LINE_COMMUNES)
     communes_of = line_communes.groupby("id_line").commune.unique()
     used_lines = bus_lines[bus_lines.id_line.isin(used_line_ids)]
