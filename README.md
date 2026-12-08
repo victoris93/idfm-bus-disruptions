@@ -34,7 +34,8 @@ through GitHub's API: GitHub's own timer runs late or skips runs when it is busy
 workflow downloads the history from Google Drive, takes one PRIM snapshot, saves it to
 Drive, adds it to the history, saves that too, and publishes the dashboard to GitHub
 Pages. A second workflow, **Refresh bus counts**, downloads IDFM's new timetables once a
-month and recounts the buses. No machine of yours needs to be on. Setting this up from
+month and recounts the buses. No machine of yours needs to be on. The Drive sign-in lasts 7 days (its Google app stays in "Testing"):
+run `./renew_drive_token.sh` once a week. Setting this up from
 scratch is described in [migration_guide.md](migration_guide.md).
 
 ## Working on a laptop
