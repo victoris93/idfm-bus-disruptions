@@ -29,6 +29,10 @@
         <div class="segmented" role="radiogroup" aria-labelledby="period-label" id="period"></div>
       </div>
       <div class="filter">
+        <span class="filter-label" id="scale-label" data-i18n="scale">Scale</span>
+        <div class="segmented" role="radiogroup" aria-labelledby="scale-label" id="scale"></div>
+      </div>
+      <div class="filter">
         <label class="filter-label" for="department-input" data-i18n="department">Département</label>
         <div class="combo" id="department">
           <input id="department-input" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="department-list" autocomplete="off" spellcheck="false">
@@ -58,7 +62,7 @@
       <figure class="card" id="card-company">
         <figcaption>
           <div>
-            <h2 data-i18n="companyTitle">Disruptions per 100 buses, by company</h2>
+            <h2 data-i18n="companyTitle" data-i18n-count="companyTitleCount">Disruptions per 100 buses, by company</h2>
             <p data-i18n="companyNote">Companies group their local operating companies. Click a bar to filter.</p>
           </div>
           <button type="button" class="table-toggle" aria-pressed="false" data-i18n="table">Table</button>
@@ -71,7 +75,7 @@
       <figure class="card" id="card-department">
         <figcaption>
           <div>
-            <h2 data-i18n="departmentTitle">Disruptions per 100 buses, by département</h2>
+            <h2 data-i18n="departmentTitle" data-i18n-count="departmentTitleCount">Disruptions per 100 buses, by département</h2>
             <p data-i18n="departmentNote">Each line counts in the département holding most of its stops. Click a bar to filter.</p>
           </div>
           <button type="button" class="table-toggle" aria-pressed="false" data-i18n="table">Table</button>
@@ -121,8 +125,8 @@
       <figure class="card" id="card-cancel-companies">
         <figcaption>
           <div>
-            <h2 data-i18n="cancelCompaniesTitle">Departures cancelled per 100 buses a day, by company</h2>
-            <p data-i18n="cancelCompaniesNote">Cancelled departures in the period, divided by the days in it and by the company's buses in service. Click a bar to filter.</p>
+            <h2 data-i18n="cancelCompaniesTitle" data-i18n-count="cancelCompaniesTitleCount">Departures cancelled per 100 buses a day, by company</h2>
+            <p data-i18n="cancelCompaniesNote" data-i18n-count="cancelCompaniesNoteCount">Cancelled departures in the period, divided by the days in it and by the company's buses in service. Click a bar to filter.</p>
           </div>
           <button type="button" class="table-toggle" aria-pressed="false" data-i18n="table">Table</button>
         </figcaption>
@@ -133,7 +137,7 @@
       <figure class="card" id="card-operators">
         <figcaption>
           <div>
-            <h2 data-i18n="operatorsTitle">Disruptions per 100 buses, by operating company</h2>
+            <h2 data-i18n="operatorsTitle" data-i18n-count="operatorsTitleCount">Disruptions per 100 buses, by operating company</h2>
             <p id="operators-note"></p>
           </div>
           <button type="button" class="table-toggle" aria-pressed="false" data-i18n="table">Table</button>
@@ -170,7 +174,7 @@
       <figure class="card wide" id="card-distance">
         <figcaption>
           <div>
-            <h2 data-i18n="distanceTitle">Disruptions per 100 buses, by distance from central Paris</h2>
+            <h2 data-i18n="distanceTitle" data-i18n-count="distanceTitleCount">Disruptions per 100 buses, by distance from central Paris</h2>
             <p id="distance-note"></p>
           </div>
           <button type="button" class="table-toggle" aria-pressed="false" data-i18n="table">Table</button>
@@ -183,7 +187,7 @@
       <figure class="card wide" id="card-map">
         <figcaption>
           <div>
-            <h2 data-i18n="mapTitle">Disruptions per 100 buses, across Île-de-France</h2>
+            <h2 data-i18n="mapTitle" data-i18n-count="mapTitleCount">Disruptions per 100 buses, across Île-de-France</h2>
             <p id="map-note"></p>
           </div>
           <button type="button" class="table-toggle" aria-pressed="false" data-i18n="table">Table</button>

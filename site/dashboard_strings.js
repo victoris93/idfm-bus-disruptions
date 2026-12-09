@@ -39,6 +39,22 @@ const STRINGS = {
     reasonsTitle: "Reasons given in the messages",
     reasonsNote: "% of each company's disruptions; columns sorted by how often the reason appears overall.",
     operatorsTitle: "Disruptions per 100 buses, by operating company",
+    scale: "Scale",
+    scales: { rate: "Per 100 buses", count: "Absolute" },
+    companyTitleCount: "Disruptions, by company",
+    departmentTitleCount: "Disruptions, by département",
+    cancelCompaniesTitleCount: "Departures cancelled, by company",
+    operatorsTitleCount: "Disruptions, by operating company",
+    distanceTitleCount: "Disruptions, by distance from central Paris",
+    mapTitleCount: "Disruptions across Île-de-France",
+    axisCount: v => `Disruptions${v.where ? `, ${v.where}` : ""}`,
+    axisCancelCount: v => `Cancelled departures${v.where ? `, ${v.where}` : ""}`,
+    distanceCountAxis: "Disruptions (log scale)",
+    mapCountNote: v =>
+      `Each spike is a city, as tall as the number of disruptions on the lines serving it. The highest reaches ${v.peak}. ` +
+      `Cities with no disruption are left out. Period and company filters apply. Zoom with Ctrl or ⌘ + scroll, a pinch, a double-click or the buttons, and drag to move. ` +
+      `Click a spike, or pick a city above, to highlight it and filter the page; click it again to clear.`,
+    mapOwnCount: "disruptions in the city",
     listTitle: "The disruptions",
     searchPlaceholder: "Search a line, a word…",
     searchLabel: "Search the disruptions",
@@ -93,6 +109,7 @@ const STRINGS = {
     cancelDaysTitle: "Departures cancelled each day",
     cancelDaysNote: "Departures listed in the cancellation messages, on each day the message is in effect. Lighter bars mark days with fewer than 48 snapshots.",
     cancelCompaniesTitle: "Departures cancelled per 100 buses a day, by company",
+    cancelCompaniesNoteCount: "Cancelled departures in the period, as listed in the messages. Click a bar to filter.",
     cancelCompaniesNote: "Cancelled departures in the period, divided by the days in it and by the company's buses in service. Click a bar to filter.",
     cancelled: "Cancelled departures",
     cancelledShort: "cancelled departures",
@@ -102,7 +119,7 @@ const STRINGS = {
     tileCancelNote: v => `listed in the messages; ${v.perDay} a day on average`,
     mapTitle: "Disruptions per 100 buses, across Île-de-France",
     mapNote: v =>
-      `Each spike is a city, as tall as the disruptions per 100 buses on the lines serving it and its neighbours (within about 2 km). ` +
+      `Each spike is a city, as tall as the disruptions per 100 buses on the lines serving it and its neighbours (within about 2 km); cities with no disruption of their own are left out. ` +
       `The highest reaches ${v.peak}. Period and company filters apply. Zoom with Ctrl or ⌘ + scroll, a pinch, a double-click or the buttons, and drag to move. Click a spike, or pick a city above, to highlight it and filter the page; click it again to clear.`,
     mapAria: "Relief map of disruptions per 100 buses across Île-de-France",
     mapTip: v => `${v.disruptions} disruptions, ${v.buses} buses in service`,
@@ -123,7 +140,7 @@ const STRINGS = {
     distanceNone: "None",
     distanceParis: "Paris",
     distanceRho: v => `Spearman ρ = ${v.rho}`,
-    distanceRhoFoot: v => `distance vs. rate, ${v.n} ${v.reason ? `cities where it leads` : "cities"} with at least ${v.min} buses`,
+    distanceRhoFoot: v => `distance vs. ${v.count ? "count" : "rate"}, ${v.n} ${v.reason ? `cities where it leads` : "cities"} with at least ${v.min} buses`,
     distanceRhoNone: v => `Too few cities with at least ${v.min} buses to compute ρ`,
     distanceKm: v => `${v.km} km from Paris 1er`,
     distanceMain: "main reason",
@@ -142,7 +159,7 @@ const STRINGS = {
       `dernier relevé le ${v.last} (heure de Paris), ${v.days} jour${v.days === 1 ? "" : "s"} à ce jour. Les travaux sont exclus.`,
     filters: "Filtres",
     period: "Période",
-    periods: { all: "Tout", 30: "30 derniers jours", 7: "7 derniers jours", 1: "Dernier jour" },
+    periods: { all: "Tout", 30: "30 jours", 7: "7 jours", 1: "Dernier jour" },
     department: "Département",
     city: "Commune",
     companyColumn: "Groupe",
@@ -163,6 +180,22 @@ const STRINGS = {
     reasonsTitle: "Motifs donnés dans les messages",
     reasonsNote: "% des perturbations de chaque groupe ; colonnes triées selon la fréquence du motif sur l'ensemble.",
     operatorsTitle: "Perturbations pour 100 bus, par exploitant",
+    scale: "Échelle",
+    scales: { rate: "Pour 100 bus", count: "Absolue" },
+    companyTitleCount: "Perturbations, par groupe",
+    departmentTitleCount: "Perturbations, par département",
+    cancelCompaniesTitleCount: "Départs supprimés, par groupe",
+    operatorsTitleCount: "Perturbations, par exploitant",
+    distanceTitleCount: "Perturbations, selon la distance au centre de Paris",
+    mapTitleCount: "Perturbations sur toute l'Île-de-France",
+    axisCount: v => `Perturbations${v.where ? `, ${v.where}` : ""}`,
+    axisCancelCount: v => `Départs supprimés${v.where ? `, ${v.where}` : ""}`,
+    distanceCountAxis: "Perturbations (échelle log)",
+    mapCountNote: v =>
+      `Chaque pic est une commune, aussi haut que le nombre de perturbations sur les lignes qui la desservent. Le plus haut atteint ${v.peak}. ` +
+      `Les communes sans perturbation sont omises. Les filtres de période et de groupe s'appliquent. Zoomez avec Ctrl ou ⌘ + molette, en pinçant, d'un double-clic ou avec les boutons, et faites glisser pour vous déplacer. ` +
+      `Cliquez sur un pic, ou choisissez une commune plus haut, pour la mettre en évidence et filtrer la page ; cliquez à nouveau pour annuler.`,
+    mapOwnCount: "perturbations dans la commune",
     listTitle: "Les perturbations",
     searchPlaceholder: "Chercher une ligne, un mot…",
     searchLabel: "Chercher dans les perturbations",
@@ -217,6 +250,7 @@ const STRINGS = {
     cancelDaysTitle: "Départs supprimés chaque jour",
     cancelDaysNote: "Départs listés dans les messages de suppression, chaque jour où le message est en vigueur. Les barres claires marquent les jours de moins de 48 relevés.",
     cancelCompaniesTitle: "Départs supprimés pour 100 bus par jour, par groupe",
+    cancelCompaniesNoteCount: "Départs supprimés sur la période, tels que listés dans les messages. Cliquez sur une barre pour filtrer.",
     cancelCompaniesNote: "Départs supprimés sur la période, divisés par son nombre de jours et par les bus en service du groupe. Cliquez sur une barre pour filtrer.",
     cancelled: "Départs supprimés",
     cancelledShort: "départs supprimés",
@@ -226,7 +260,7 @@ const STRINGS = {
     tileCancelNote: v => `listés dans les messages ; ${v.perDay} par jour en moyenne`,
     mapTitle: "Perturbations pour 100 bus, sur toute l'Île-de-France",
     mapNote: v =>
-      `Chaque pic est une commune, aussi haut que le nombre de perturbations pour 100 bus sur les lignes qui la desservent, elle et ses voisines (à 2 km environ). ` +
+      `Chaque pic est une commune, aussi haut que le nombre de perturbations pour 100 bus sur les lignes qui la desservent, elle et ses voisines (à 2 km environ) ; les communes sans perturbation propre sont omises. ` +
       `Le plus haut atteint ${v.peak}. Les filtres de période et de groupe s'appliquent. Zoomez avec Ctrl ou ⌘ + molette, en pinçant, d'un double-clic ou avec les boutons, et faites glisser pour vous déplacer. Cliquez sur un pic, ou choisissez une commune plus haut, pour la mettre en évidence et filtrer la page ; cliquez à nouveau pour annuler.`,
     mapAria: "Carte en relief des perturbations pour 100 bus en Île-de-France",
     mapTip: v => `${v.disruptions} perturbations, ${v.buses} bus en service`,
@@ -247,7 +281,7 @@ const STRINGS = {
     distanceNone: "Aucune",
     distanceParis: "Paris",
     distanceRho: v => `ρ de Spearman = ${v.rho}`,
-    distanceRhoFoot: v => `distance et taux, ${v.n} communes${v.reason ? " où il domine" : ""} d'au moins ${v.min} bus`,
+    distanceRhoFoot: v => `distance et ${v.count ? "nombre" : "taux"}, ${v.n} communes${v.reason ? " où il domine" : ""} d'au moins ${v.min} bus`,
     distanceRhoNone: v => `Trop peu de communes d'au moins ${v.min} bus pour calculer ρ`,
     distanceKm: v => `à ${v.km} km de Paris 1er`,
     distanceMain: "motif principal",

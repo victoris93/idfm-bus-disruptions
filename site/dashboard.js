@@ -24,7 +24,7 @@ const BROWSER_LANGUAGE = (navigator.language || "en").toLowerCase().startsWith("
 
 const state = {
   period: "all", department: "", commune: "", company: "", operator: "",
-  search: "", listShown: LIST_PAGE, allOperators: false, reason: "", language: BROWSER_LANGUAGE,
+  search: "", listShown: LIST_PAGE, allOperators: false, reason: "", scale: "rate", language: BROWSER_LANGUAGE,
 };
 let data;
 let comboboxes = [];
@@ -138,6 +138,23 @@ function normalize(text) {
 
 function rate(count, buses) {
   return buses > 0 ? (count / buses) * 100 : 0;
+}
+
+// The scale switch: disruptions per 100 buses, or plain counts.
+function absolute() {
+  return state.scale === "count";
+}
+
+function scaled(count, buses) {
+  return absolute() ? count : rate(count, buses);
+}
+
+function fmt(value) {
+  return (absolute() ? whole : oneDecimal).format(value);
+}
+
+function unit() {
+  return absolute() ? t("disruptionsCount") : t("per100");
 }
 
 function percent(part, total) {
@@ -287,7 +304,7 @@ function emptyState(container, text) {
 }
 
 // Horizontal bars, stacked when a row has several segments; the row is the hit target.
-function barChart(container, rows, { onClick, axisTitle }) {
+function barChart(container, rows, { onClick, axisTitle, unitLabel = unit() }) {
   if (!rows.length) return emptyState(container, t("noBuses"));
   const width = container.clientWidth;
   const rowHeight = 30;
@@ -325,12 +342,12 @@ function barChart(container, rows, { onClick, axisTitle }) {
         svg("path", { d: barPath(x0, top + (rowHeight - barHeight) / 2, barWidth, barHeight, s === last), fill: segment.color, class: "mark" }, group);
       }
     });
-    svgText(group, x(row.total) + 6, top + rowHeight / 2 + 4, oneDecimal.format(row.total));
+    svgText(group, x(row.total) + 6, top + rowHeight / 2 + 4, fmt(row.total));
 
     group.addEventListener("pointermove", event => showTip(event, row.tip));
     group.addEventListener("pointerleave", hideTip);
     group.setAttribute("tabindex", "0");
-    group.setAttribute("aria-label", `${row.label}: ${oneDecimal.format(row.total)} ${t("per100")}`);
+    group.setAttribute("aria-label", `${row.label}: ${fmt(row.total)} ${unitLabel}`);
     group.addEventListener("focus", () => showTipAt(group, row.tip));
     group.addEventListener("blur", hideTip);
     if (onClick) {
@@ -356,15 +373,16 @@ function typeRows(groups, keys, busesOf, selected) {
       const byType = group ? group.byType : data.types.map(() => 0);
       const total = group ? group.total : 0;
       const rowRate = rate(total, count);
+      const rowValue = scaled(total, count);
       return {
         key,
         label: label(key),
-        total: rowRate,
+        total: rowValue,
         dimmed: Boolean(selected) && key !== selected,
-        segments: byType.map((n, i) => ({ value: rate(n, count), color: TYPE_COLORS[i] })),
+        segments: byType.map((n, i) => ({ value: scaled(n, count), color: TYPE_COLORS[i] })),
         tip: {
-          head: `${label(key)} · ${oneDecimal.format(rowRate)} ${t("per100")}`,
-          rows: byType.map((n, i) => ({ value: oneDecimal.format(rate(n, count)), label: `${label(data.types[i])} (${n})`, color: TYPE_COLORS[i] })).filter((_, i) => byType[i] > 0),
+          head: `${label(key)} · ${fmt(rowValue)} ${unit()}`,
+          rows: byType.map((n, i) => ({ value: fmt(scaled(n, count)), label: absolute() ? label(data.types[i]) : `${label(data.types[i])} (${n})`, color: TYPE_COLORS[i] })).filter((_, i) => byType[i] > 0),
           foot: t("rowFoot", { disruptions: whole.format(total), buses: whole.format(count) }),
         },
         table: [label(key), whole.format(total), whole.format(count), oneDecimal.format(rowRate), ...byType.map(n => oneDecimal.format(rate(n, count)))],
@@ -385,7 +403,7 @@ function renderCompanies(inRange) {
   const groups = countGroups(inRange, line => line.company, placeFilters());
   const rows = typeRows(groups, data.companies, c => buses(`c:${c}`, whereKey()), state.company);
   barChart(card.querySelector(".chart"), rows, {
-    axisTitle: t("axisRate", { where: placeLabel() }),
+    axisTitle: t(absolute() ? "axisCount" : "axisRate", { where: placeLabel() }),
     onClick: key => setFilters({ company: state.company === key && !state.operator ? "" : key, operator: "" }),
   });
   fillTable(card.querySelector(".table-view"), typeTableColumns(t("companyColumn")), rows.map(r => r.table));
@@ -397,7 +415,7 @@ function renderDepartments(inRange) {
   const groups = countGroups(inRange, line => line.department, whoFilters());
   const rows = typeRows(groups, data.departments, d => buses(whoKey(), `d:${d}`), state.department);
   barChart(card.querySelector(".chart"), rows, {
-    axisTitle: t("axisRate", { where: whoLabel() }),
+    axisTitle: t(absolute() ? "axisCount" : "axisRate", { where: whoLabel() }),
     onClick: key => setFilters({ department: state.department === key && !state.commune ? "" : key, commune: "" }),
   });
   fillTable(card.querySelector(".table-view"), typeTableColumns(t("department")), rows.map(r => r.table));
@@ -410,17 +428,17 @@ function renderOperators(inRange) {
     .filter(op => !state.company || data.operators[op] === state.company)
     .map(op => ({ op, buses: buses(`o:${op}`, whereKey()), total: groups.get(op)?.total || 0 }))
     .filter(row => row.buses >= MIN_BUSES_RANKED)
-    .map(row => ({ ...row, rate: rate(row.total, row.buses) }))
-    .sort((a, b) => b.rate - a.rate || b.buses - a.buses);
+    .map(row => ({ ...row, rate: rate(row.total, row.buses), value: scaled(row.total, row.buses) }))
+    .sort((a, b) => b.value - a.value || b.buses - a.buses);
   const shown = state.allOperators ? ranked : ranked.slice(0, OPERATORS_SHOWN);
   const selected = ranked.find(row => row.op === state.operator);
   if (selected && !shown.includes(selected)) shown.push(selected);
   barChart(card.querySelector(".chart"), shown.map(row => ({
     key: row.op,
     label: row.op,
-    total: row.rate,
+    total: row.value,
     dimmed: Boolean(state.operator) && row.op !== state.operator,
-    segments: [{ value: row.rate, color: RANKING_COLOR }],
+    segments: [{ value: row.value, color: RANKING_COLOR }],
     tip: {
       head: row.op,
       rows: [
@@ -431,7 +449,7 @@ function renderOperators(inRange) {
       foot: label(data.operators[row.op]),
     },
   })), {
-    axisTitle: t("axisRate", { where: placeLabel() }),
+    axisTitle: t(absolute() ? "axisCount" : "axisRate", { where: placeLabel() }),
     onClick: op => setFilters(op === state.operator ? { operator: "" } : { operator: op, company: data.operators[op] }),
   });
   fillTable(card.querySelector(".table-view"),
@@ -594,7 +612,7 @@ function renderCancelCompanies(inRange, range) {
     .map(company => ({ company, buses: buses(`c:${company}`, whereKey()), departures: departures.get(company) || 0 }))
     .filter(row => row.buses > 0)
     .map(row => {
-      const value = rate(row.departures, row.buses) / days;
+      const value = absolute() ? row.departures : rate(row.departures, row.buses) / days;
       return {
         key: row.company,
         label: label(row.company),
@@ -602,16 +620,17 @@ function renderCancelCompanies(inRange, range) {
         dimmed: Boolean(state.company) && row.company !== state.company,
         segments: [{ value, color: TYPE_COLORS[1] }],
         tip: {
-          head: `${label(row.company)} · ${oneDecimal.format(value)} ${t("perDayPer100")}`,
+          head: `${label(row.company)} · ${fmt(value)} ${absolute() ? t("cancelled") : t("perDayPer100")}`,
           rows: [],
           foot: t("cancelRowFoot", { departures: whole.format(row.departures), days, buses: whole.format(row.buses) }),
         },
-        table: [label(row.company), whole.format(row.departures), whole.format(row.buses), oneDecimal.format(value)],
+        table: [label(row.company), whole.format(row.departures), whole.format(row.buses), oneDecimal.format(rate(row.departures, row.buses) / days)],
       };
     })
     .sort((a, b) => b.total - a.total);
   barChart(card.querySelector(".chart"), rows, {
-    axisTitle: t("axisCancelRate", { where: placeLabel() }),
+    axisTitle: t(absolute() ? "axisCancelCount" : "axisCancelRate", { where: placeLabel() }),
+    unitLabel: absolute() ? t("cancelled") : t("perDayPer100"),
     onClick: key => setFilters({ company: state.company === key && !state.operator ? "" : key, operator: "" }),
   });
   fillTable(card.querySelector(".table-view"),
@@ -788,13 +807,15 @@ function renderList(slice) {
 // the disruptions per 100 buses around it. Borders: site/idf_departements.json.
 // ---------- disruptions per 100 buses against distance from Paris 1er ----------
 
-// One colour per reason; "Not stated" is grey. Checked for colour-blind separation.
+// One colour per reason; "Not stated" is grey. Checked for colour-blind separation
+// across all pairs, since dots of every colour mix on the scatter.
 const REASON_COLORS = {
   "Operating problems (staff, vehicles)": "#e0294a",
   "Events, markets, demonstrations": "#9b5cf0",
   "Street incident, accident, security": "#ff7a1a",
-  "Obstructive parking": "#d49b00",
+  "Obstructive parking": "#8c6a00",
   "Road traffic": "#00b8a0",
+  "Strike": "#2b5cb8",
   "Not stated": "#b4b4b4",
 };
 const MUTED = "#dcdcdc";
@@ -885,7 +906,7 @@ function renderDistance(inRange) {
     const total = [...counts.values()].reduce((a, b) => a + b, 0);
     // The most frequent reason; ties go to the one listed first ("Not stated" is last).
     const main = reasons.reduce((best, r) => ((counts.get(r) || 0) > (counts.get(best) || 0) ? r : best), reasons[0]);
-    cities.push({ code, km, buses: busCount, disruptions: total, rate: rate(total, busCount), main, counts });
+    cities.push({ code, km, buses: busCount, disruptions: total, rate: rate(total, busCount), value: scaled(total, busCount), main, counts });
   }
 
   fillTable(card.querySelector(".table-view"),
@@ -899,15 +920,15 @@ function renderDistance(inRange) {
 
   // Scales: distance across, rate up on a log scale.
   const width = container.clientWidth;
-  const left = 48, right = 16, top = 16, plotHeight = Math.min(420, Math.max(260, width * 0.42));
+  const left = 48, right = 16, top = 60, plotHeight = Math.min(420, Math.max(260, width * 0.42));
   const stripTop = top + plotHeight + 14, stripHeight = 34;
   const bottom = stripTop + stripHeight;
   const height = bottom + 44;
   const kmMax = Math.ceil(Math.max(...cities.map(c => c.km), ...none.map(c => c.km)) / 10) * 10;
   const x = km => left + (km / kmMax) * (width - left - right);
   // The log axis spans the data, with a little room, not whole decades.
-  const logLow = Math.log10(Math.min(...cities.map(c => c.rate))) - 0.08;
-  const logHigh = Math.log10(Math.max(...cities.map(c => c.rate))) + 0.05;
+  const logLow = Math.log10(Math.min(...cities.map(c => c.value))) - 0.08;
+  const logHigh = Math.log10(Math.max(...cities.map(c => c.value))) + 0.05;
   const logMin = Math.floor(logLow), logMax = Math.ceil(logHigh);
   const y = value => top + plotHeight - ((Math.log10(value) - logLow) / Math.max(0.5, logHigh - logLow)) * plotHeight;
   const radius = count => 2 + Math.sqrt(count) * 0.42;
@@ -927,7 +948,7 @@ function renderDistance(inRange) {
   }
   svg("line", { x1: left, x2: width - right, y1: bottom, y2: bottom, stroke: AXIS, "stroke-width": 1 }, root);
   svgText(root, left + (width - left - right) / 2, bottom + 36, t("distanceAxis"), { class: "secondary", "text-anchor": "middle" });
-  svgText(root, 12, top + plotHeight / 2, t("distanceRateAxis"),
+  svgText(root, 12, top + plotHeight / 2, t(absolute() ? "distanceCountAxis" : "distanceRateAxis"),
     { class: "secondary", "text-anchor": "middle", transform: `rotate(-90 12 ${top + plotHeight / 2})` });
   svgText(root, left - 6, stripTop + stripHeight / 2 + 4, t("distanceNone"), { class: "secondary", "text-anchor": "end" });
 
@@ -935,7 +956,7 @@ function renderDistance(inRange) {
   const parisEdge = Math.max(...Object.entries(data.commune_lonlat)
     .filter(([code]) => code.startsWith("751")).map(([, lonLat]) => kmBetween(lonLat, centre)));
   svg("line", { x1: x(parisEdge), x2: x(parisEdge), y1: top, y2: bottom, stroke: "#191919", "stroke-width": 1, "stroke-dasharray": "3 3" }, root);
-  svgText(root, x(parisEdge) - 4, top + 10, t("distanceParis"), { "text-anchor": "end" });
+  svgText(root, x(parisEdge) + 4, top - 6, t("distanceParis"), { class: "secondary" });
 
   // Cities with no disruption, in a strip under the plot; the jitter is fixed per city.
   for (const city of none) {
@@ -948,14 +969,14 @@ function renderDistance(inRange) {
   const drawn = [...cities].sort((a, b) => (lit(a) - lit(b)) || (b.buses - a.buses));
   for (const city of drawn) {
     const dot = svg("circle", {
-      cx: x(city.km), cy: y(city.rate), r: radius(city.buses),
+      cx: x(city.km), cy: y(city.value), r: radius(city.buses),
       fill: lit(city) ? REASON_COLORS[city.main] || MUTED : MUTED,
       "fill-opacity": lit(city) ? 0.8 : 0.7, stroke: "#ffffff", "stroke-width": 1, class: "mark",
     }, root);
     const tip = {
       head: communeLabel(city.code),
       rows: [
-        { value: oneDecimal.format(city.rate), label: t("per100") },
+        ...(absolute() ? [] : [{ value: oneDecimal.format(city.rate), label: t("per100") }]),
         { value: whole.format(city.disruptions), label: t("disruptions").toLowerCase() },
         { value: whole.format(city.buses), label: t("buses").toLowerCase() },
         ...reasons.filter(r => city.counts.get(r)).map(r => ({ color: REASON_COLORS[r], value: whole.format(city.counts.get(r)), label: label(r) })),
@@ -969,7 +990,7 @@ function renderDistance(inRange) {
   // The city picked in the filters, ringed.
   const picked = state.commune && cities.find(city => city.code === state.commune);
   if (picked) {
-    const [cx, cy] = [x(picked.km), y(picked.rate)];
+    const [cx, cy] = [x(picked.km), y(picked.value)];
     svg("circle", { cx, cy, r: radius(picked.buses) + 3, fill: "none", stroke: "#191919", "stroke-width": 2 }, root);
     svgText(root, cx + radius(picked.buses) + 6, cy - 6, data.communes[picked.code], { class: "halo", "font-weight": 600 });
   }
@@ -977,14 +998,14 @@ function renderDistance(inRange) {
   // Spearman's ρ between distance and rate, on the coloured cities with enough buses
   // (a city with a handful of buses gets a huge rate from a single message).
   const counted = cities.filter(city => lit(city) && city.buses >= MIN_BUSES_RANKED);
-  const rho = spearman(counted.map(c => c.km), counted.map(c => c.rate));
-  const boxX = width - right - 8;
+  const rho = spearman(counted.map(c => c.km), counted.map(c => c.value));
+  const boxX = width - right;
   if (rho === null) {
-    svgText(root, boxX, top + 14, t("distanceRhoNone", { min: MIN_BUSES_RANKED }), { class: "distance-rho-foot", "text-anchor": "end" });
+    svgText(root, boxX, 26, t("distanceRhoNone", { min: MIN_BUSES_RANKED }), { class: "distance-rho-foot", "text-anchor": "end" });
   } else {
     const rhoText = new Intl.NumberFormat(t("locale"), { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: "exceptZero" }).format(rho);
-    svgText(root, boxX, top + 16, t("distanceRho", { rho: rhoText }), { class: "distance-rho", "text-anchor": "end" });
-    svgText(root, boxX, top + 32, t("distanceRhoFoot", { n: whole.format(counted.length), min: MIN_BUSES_RANKED, reason: state.reason }),
+    svgText(root, boxX, 16, t("distanceRho", { rho: rhoText }), { class: "distance-rho", "text-anchor": "end" });
+    svgText(root, boxX, 32, t("distanceRhoFoot", { n: whole.format(counted.length), min: MIN_BUSES_RANKED, reason: state.reason, count: absolute() }),
       { class: "distance-rho-foot", "text-anchor": "end" });
   }
   container.replaceChildren(root);
@@ -1048,10 +1069,17 @@ function renderMap(inRange) {
       disruptions += w * other.disruptions;
       busCount += w * other.buses;
     }
-    place.value = (100 * disruptions) / busCount;
+    place.value = absolute() ? place.disruptions : (100 * disruptions) / busCount;
   }
-  const top = Math.max(...places.map(p => p.value));
-  document.getElementById("map-note").textContent = t("mapNote", { peak: oneDecimal.format(top) });
+  // Only cities with disruptions of their own stand on the map; the others still count
+  // as neighbours above, so a lone peak among quiet cities is not inflated.
+  const peaks = places.filter(place => place.disruptions > 0);
+  if (!peaks.length) {
+    document.getElementById("map-note").textContent = "";
+    return emptyState(container, t("noBuses"));
+  }
+  const top = Math.max(...peaks.map(p => p.value));
+  document.getElementById("map-note").textContent = t(absolute() ? "mapCountNote" : "mapNote", { peak: fmt(top) });
 
   // Projection: km east and north, the north tilted away.
   const shapes = Object.entries(borders).map(([code, ring]) => ({ code, ring: ring.map(toKm) }));
@@ -1064,7 +1092,7 @@ function renderMap(inRange) {
   const peakHeight = Math.min(260, width * 0.26);
   const lift = value => (top > 0 ? (value / top) * peakHeight : 0);
   const depth = y => (y1 - y) * scale * MAP_TILT;
-  const margin = 44 + Math.max(0, ...places.map(p => lift(p.value) - depth(p.y)));
+  const margin = 44 + Math.max(0, ...peaks.map(p => lift(p.value) - depth(p.y)));
   const height = margin + depth(y0) + 40;
   const sx = x => side + (x - x0) * scale;
   const sy = y => margin + depth(y);
@@ -1091,10 +1119,10 @@ function renderMap(inRange) {
   const py = y => view.y + view.k * sy(y);
   const tall = value => lift(value) * view.k ** 0.25;
   const world = svg("g", {}, root);
-  const selected = state.commune && places.find(p => p.code === state.commune);
+  const selected = state.commune && peaks.find(p => p.code === state.commune);
   // Spikes back to front so the nearer ones stand in front; a selected city's alone
   // keeps its colour and is drawn last.
-  const spikes = [...places].sort((a, b) => (a === selected) - (b === selected) || b.y - a.y);
+  const spikes = [...peaks].sort((a, b) => (a === selected) - (b === selected) || b.y - a.y);
   const paris = shapes.find(s => s.code === "75");
   const parisCentre = paris && [paris.ring.reduce((a, p) => a + p[0], 0) / paris.ring.length, paris.ring.reduce((a, p) => a + p[1], 0) / paris.ring.length];
 
@@ -1128,9 +1156,9 @@ function renderMap(inRange) {
     };
     if (selected) {
       labels.push({ x: px(selected.x), y: py(selected.y) - tall(selected.value), half: 0, place: selected,
-        name: `${data.communes[selected.code].toUpperCase()} · ${oneDecimal.format(selected.value)}` });
+        name: `${data.communes[selected.code].toUpperCase()} · ${fmt(selected.value)}` });
     }
-    for (const place of selected ? [] : [...places].filter(inView).sort((a, b) => b.value - a.value)) {
+    for (const place of selected ? [] : [...peaks].filter(inView).sort((a, b) => b.value - a.value)) {
       if (labels.length === MAP_PEAKS_LABELLED) break;
       const name = data.communes[place.code].toUpperCase();
       const x = px(place.x), y = py(place.y) - tall(place.value);
@@ -1168,8 +1196,8 @@ function renderMap(inRange) {
   const legend = svg("linearGradient", { id: "map-scale" }, defs);
   [0, 0.25, 0.5, 0.75, 1].forEach(share => svg("stop", { offset: `${share * 100}%`, "stop-color": spikeColor(share) }, legend));
   svg("rect", { x: side, y: height - 22, width: 140, height: 6, rx: 2, fill: "url(#map-scale)" }, root);
-  svgText(root, side, height - 28, t("per100"), { class: "relief-place", "text-anchor": "start" });
-  svgText(root, side + 146, height - 16, oneDecimal.format(top), { class: "relief-place", "text-anchor": "start" });
+  svgText(root, side, height - 28, unit(), { class: "relief-place", "text-anchor": "start" });
+  svgText(root, side + 146, height - 16, fmt(top), { class: "relief-place", "text-anchor": "start" });
 
   // Zoom buttons, over the top right corner.
   const controls = element("div", "map-zoom");
@@ -1199,7 +1227,7 @@ function renderMap(inRange) {
   const nearest = event => {
     const [x0p, y0p] = local(event);
     let best = null, bestDistance = 16;
-    for (const place of places) {
+    for (const place of peaks) {
       const x = px(place.x), y = py(place.y), h = tall(place.value);
       const distance = Math.hypot(x - x0p, Math.max(y - h - y0p, 0, y0p - y));
       if (distance < bestDistance) [best, bestDistance] = [place, distance];
@@ -1245,8 +1273,10 @@ function renderMap(inRange) {
     showTip(event, {
       head: communeLabel(place.code),
       rows: [
-        { value: oneDecimal.format(rate(place.disruptions, place.buses)), label: t("mapOwnRate") },
-        { value: oneDecimal.format(place.value), label: t("mapAroundRate") },
+        ...(absolute() ? [{ value: whole.format(place.disruptions), label: t("mapOwnCount") }] : [
+          { value: oneDecimal.format(rate(place.disruptions, place.buses)), label: t("mapOwnRate") },
+          { value: oneDecimal.format(place.value), label: t("mapAroundRate") },
+        ]),
       ],
       foot: t("mapTip", { disruptions: whole.format(place.disruptions), buses: whole.format(place.buses) }),
     });
@@ -1300,6 +1330,12 @@ function render() {
   for (const button of document.querySelectorAll("#period button")) {
     button.setAttribute("aria-checked", String(button.dataset.period === state.period));
   }
+  for (const button of document.querySelectorAll("#scale button")) {
+    button.setAttribute("aria-checked", String(button.dataset.scale === state.scale));
+  }
+  for (const node of document.querySelectorAll("[data-i18n-count]")) {
+    node.textContent = t(absolute() ? node.dataset.i18nCount : node.dataset.i18n);
+  }
   for (const combo of comboboxes) combo.refresh();
   document.getElementById("reset").hidden = !state.department && !state.commune && !state.company && !state.operator && state.period === "all";
 
@@ -1326,6 +1362,7 @@ function setFilters(changes) {
 function writeHash() {
   const params = new URLSearchParams();
   if (state.period !== "all") params.set("period", state.period);
+  if (absolute()) params.set("scale", "count");
   if (state.commune) params.set("city", state.commune);
   else if (state.department) params.set("department", state.department);
   if (state.operator) params.set("operator", state.operator);
@@ -1339,6 +1376,7 @@ function readHash() {
   const params = new URLSearchParams(location.hash.slice(1));
   const period = params.get("period");
   state.period = PERIODS.includes(period) ? period : "all";
+  state.scale = params.get("scale") === "count" ? "count" : "rate";
   state.language = params.get("lang") in STRINGS ? params.get("lang") : BROWSER_LANGUAGE;
   state.commune = params.get("city") in data.communes ? params.get("city") : "";
   state.department = state.commune ? departmentOf(state.commune)
@@ -1487,6 +1525,7 @@ function applyLanguage() {
     button.setAttribute("aria-checked", String(button.dataset.lang === state.language));
   }
   for (const button of document.querySelectorAll("#period button")) button.textContent = t("periods")[button.dataset.period];
+  for (const button of document.querySelectorAll("#scale button")) button.textContent = t("scales")[button.dataset.scale];
 
   const longDay = new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
   for (const node of document.querySelectorAll(".reference-day")) node.textContent = longDay.format(utcDate(data.reference_day));
@@ -1503,6 +1542,14 @@ function init() {
     button.dataset.period = value;
     button.setAttribute("role", "radio");
     button.addEventListener("click", () => setFilters({ period: value }));
+    return button;
+  }));
+  document.getElementById("scale").replaceChildren(...["rate", "count"].map(value => {
+    const button = element("button");
+    button.type = "button";
+    button.dataset.scale = value;
+    button.setAttribute("role", "radio");
+    button.addEventListener("click", () => setFilters({ scale: value }));
     return button;
   }));
   for (const button of document.querySelectorAll("#language button")) {

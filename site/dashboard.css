@@ -545,3 +545,11 @@ html[lang="fr"] .card::after { content: "Source : Île-de-France Mobilités (PRI
 .reason-legend i { border-radius: 50%; }
 .distance-rho { font-size: 15px; font-weight: 700; fill: #191919; }
 .distance-rho-foot { font-size: 11px; fill: #666; }
+
+/* Phones: the language switch goes above the title, which gets the full width. */
+@media (max-width: 600px) {
+  .page-header { flex-direction: column-reverse; gap: 12px; }
+  .page-header .segmented { align-self: flex-end; }
+  h1 { font-size: 28px; }
+  .subtitle { font-size: 15px; }
+}
