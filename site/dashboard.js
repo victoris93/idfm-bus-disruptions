@@ -15,6 +15,7 @@ const FONT = '"Fira Sans", system-ui, -apple-system, "Segoe UI", sans-serif';
 
 const MIN_BUSES_RANKED = 20;
 const OPERATORS_SHOWN = 20;
+const CANCEL_OPERATORS_SHOWN = 10;
 const LIST_PAGE = 100;
 const HEATMAP_MIN_WIDTH = 460; // narrower screens scroll the heatmap sideways
 const LINES_LISTED = 6; // a network-wide message can name a hundred lines
@@ -24,11 +25,12 @@ const BROWSER_LANGUAGE = (navigator.language || "en").toLowerCase().startsWith("
 
 const state = {
   period: "all", department: "", commune: "", company: "", operator: "",
-  search: "", listShown: LIST_PAGE, allOperators: false, reason: "", scale: "rate", language: BROWSER_LANGUAGE,
+  search: "", listShown: LIST_PAGE, allOperators: false, allCancelOperators: false, reason: "", scale: "rate", language: BROWSER_LANGUAGE,
 };
 let data;
 let comboboxes = [];
 let oneDecimal;
+let twoDecimals;
 let whole;
 let dayFormat;
 const measure = document.createElement("canvas").getContext("2d");
@@ -261,6 +263,16 @@ function buses(who, where) {
   return data.buses[`${who}|${where}`] || 0;
 }
 
+// Departures scheduled on the reference day (one per bus trip).
+function departures(who, where) {
+  return data.departures?.[`${who}|${where}`] || 0;
+}
+
+// Cancelled departures as a share of those scheduled over `days` days, in %.
+function cancelShare(cancelled, scheduledPerDay, days) {
+  return scheduledPerDay > 0 ? (100 * cancelled) / (scheduledPerDay * days) : 0;
+}
+
 function communeLabel(code) {
   return `${data.communes[code]} (${code.slice(0, 2)})`;
 }
@@ -304,14 +316,14 @@ function emptyState(container, text) {
 }
 
 // Horizontal bars, stacked when a row has several segments; the row is the hit target.
-function barChart(container, rows, { onClick, axisTitle, unitLabel = unit() }) {
+function barChart(container, rows, { onClick, axisTitle, unitLabel = unit(), format = fmt, axisMax = 0 }) {
   if (!rows.length) return emptyState(container, t("noBuses"));
   const width = container.clientWidth;
   const rowHeight = 30;
   const barHeight = 18;
   const labelWidth = Math.min(Math.max(...rows.map(r => textWidth(r.label))) + 16, width * 0.42);
   const plotWidth = Math.max(80, width - labelWidth - 52);
-  const axis = niceAxis(Math.max(...rows.map(r => r.total)));
+  const axis = niceAxis(Math.max(axisMax, ...rows.map(r => r.total)));
   const x = value => labelWidth + (value / axis.top) * plotWidth;
   const plotBottom = rows.length * rowHeight;
   const root = svg("svg", { width, height: plotBottom + 44, role: "img", "aria-label": axisTitle });
@@ -342,12 +354,12 @@ function barChart(container, rows, { onClick, axisTitle, unitLabel = unit() }) {
         svg("path", { d: barPath(x0, top + (rowHeight - barHeight) / 2, barWidth, barHeight, s === last), fill: segment.color, class: "mark" }, group);
       }
     });
-    svgText(group, x(row.total) + 6, top + rowHeight / 2 + 4, fmt(row.total));
+    svgText(group, x(row.total) + 6, top + rowHeight / 2 + 4, format(row.total));
 
     group.addEventListener("pointermove", event => showTip(event, row.tip));
     group.addEventListener("pointerleave", hideTip);
     group.setAttribute("tabindex", "0");
-    group.setAttribute("aria-label", `${row.label}: ${fmt(row.total)} ${unitLabel}`);
+    group.setAttribute("aria-label", `${row.label}: ${format(row.total)} ${unitLabel}`);
     group.addEventListener("focus", () => showTipAt(group, row.tip));
     group.addEventListener("blur", hideTip);
     if (onClick) {
@@ -597,45 +609,117 @@ function renderCancelDays(slice, [first, last]) {
   container.replaceChildren(root);
 }
 
-function renderCancelCompanies(inRange, range) {
-  const card = document.getElementById("card-cancel-companies");
-  const filters = placeFilters();
-  const days = range[1] - range[0] + 1;
-  const departures = new Map();
+function pctValue(value) {
+  return t("pct", twoDecimals.format(value));
+}
+
+// Cancelled departures in the period, per group of lines (a disruption on several
+// groups' lines counts in each).
+function cancelledPerGroup(inRange, range, groupOf, filters) {
+  const counts = new Map();
   for (const disruption of inRange) {
     const cancelled = cancelledIn(disruption, range);
     if (!cancelled) continue;
-    const companies = new Set(disruption.lineObjects.filter(line => lineMatches(line, filters)).map(line => line.company));
-    for (const company of companies) departures.set(company, (departures.get(company) || 0) + cancelled);
+    const keys = new Set(disruption.lineObjects.filter(line => lineMatches(line, filters)).map(groupOf));
+    for (const key of keys) counts.set(key, (counts.get(key) || 0) + cancelled);
   }
+  return counts;
+}
+
+// A row of the cancellation rankings: a share of the departures scheduled, or a count.
+function cancelRow(key, rowLabel, cancelled, scheduled, days, dimmed, foot) {
+  const share = cancelShare(cancelled, scheduled, days);
+  const value = absolute() ? cancelled : share;
+  return {
+    key,
+    label: rowLabel,
+    total: value,
+    share,
+    cancelled,
+    scheduled,
+    dimmed,
+    segments: [{ value, color: TYPE_COLORS[1] }],
+    tip: {
+      head: rowLabel,
+      rows: [
+        { value: pctValue(share), label: t("ofScheduled") },
+        { value: whole.format(cancelled), label: t("cancelledShort") },
+        { value: whole.format(scheduled * days), label: t("scheduledShort", { days }) },
+      ],
+      foot,
+    },
+  };
+}
+
+function cancelChartOptions(onClick) {
+  return {
+    axisTitle: t(absolute() ? "axisCancelCount" : "axisCancelShare", { where: placeLabel() }),
+    unitLabel: absolute() ? t("cancelledShort") : t("ofScheduled"),
+    format: absolute() ? fmt : pctValue,
+    onClick,
+  };
+}
+
+function cancelTableColumns(first) {
+  return [{ label: first }, { label: t("cancelled"), number: true }, { label: t("scheduled"), number: true }, { label: t("shareCancelled"), number: true }];
+}
+
+function cancelTableRow(row) {
+  return [row.label, whole.format(row.cancelled), whole.format(row.scheduled * row.days), pctValue(row.share)];
+}
+
+function renderCancelCompanies(inRange, range) {
+  const card = document.getElementById("card-cancel-companies");
+  const days = range[1] - range[0] + 1;
+  const counts = cancelledPerGroup(inRange, range, line => line.company, placeFilters());
   const rows = data.companies
-    .map(company => ({ company, buses: buses(`c:${company}`, whereKey()), departures: departures.get(company) || 0 }))
-    .filter(row => row.buses > 0)
-    .map(row => {
-      const value = absolute() ? row.departures : rate(row.departures, row.buses) / days;
-      return {
-        key: row.company,
-        label: label(row.company),
-        total: value,
-        dimmed: Boolean(state.company) && row.company !== state.company,
-        segments: [{ value, color: TYPE_COLORS[1] }],
-        tip: {
-          head: `${label(row.company)} · ${fmt(value)} ${absolute() ? t("cancelled") : t("perDayPer100")}`,
-          rows: [],
-          foot: t("cancelRowFoot", { departures: whole.format(row.departures), days, buses: whole.format(row.buses) }),
-        },
-        table: [label(row.company), whole.format(row.departures), whole.format(row.buses), oneDecimal.format(rate(row.departures, row.buses) / days)],
-      };
-    })
+    .map(company => ({ company, scheduled: departures(`c:${company}`, whereKey()) }))
+    .filter(row => row.scheduled > 0)
+    .map(row => ({
+      ...cancelRow(row.company, label(row.company), counts.get(row.company) || 0, row.scheduled, days,
+        Boolean(state.company) && row.company !== state.company, null),
+      days,
+    }))
     .sort((a, b) => b.total - a.total);
-  barChart(card.querySelector(".chart"), rows, {
-    axisTitle: t(absolute() ? "axisCancelCount" : "axisCancelRate", { where: placeLabel() }),
-    unitLabel: absolute() ? t("cancelled") : t("perDayPer100"),
-    onClick: key => setFilters({ company: state.company === key && !state.operator ? "" : key, operator: "" }),
+  barChart(card.querySelector(".chart"), rows, cancelChartOptions(
+    key => setFilters({ company: state.company === key && !state.operator ? "" : key, operator: "" })));
+  fillTable(card.querySelector(".table-view"), cancelTableColumns(t("companyColumn")), rows.map(cancelTableRow));
+}
+
+// Operating companies with at least MIN_BUSES_RANKED buses that cancelled departures.
+function renderCancelOperators(inRange, range) {
+  const card = document.getElementById("card-cancel-operators");
+  const days = range[1] - range[0] + 1;
+  const counts = cancelledPerGroup(inRange, range, line => line.operator, { ...placeFilters(), company: state.company });
+  const eligible = Object.keys(data.operators)
+    .filter(op => !state.company || data.operators[op] === state.company)
+    .filter(op => buses(`o:${op}`, whereKey()) >= MIN_BUSES_RANKED && departures(`o:${op}`, whereKey()) > 0);
+  const ranked = eligible
+    .filter(op => counts.get(op))
+    .map(op => ({
+      ...cancelRow(op, op, counts.get(op), departures(`o:${op}`, whereKey()), days,
+        Boolean(state.operator) && op !== state.operator, label(data.operators[op])),
+      days,
+    }))
+    .sort((a, b) => b.total - a.total || b.share - a.share);
+  const shown = state.allCancelOperators ? ranked : ranked.slice(0, CANCEL_OPERATORS_SHOWN);
+  const selected = ranked.find(row => row.key === state.operator);
+  if (selected && !shown.includes(selected)) shown.push(selected);
+  if (shown.length) {
+    barChart(card.querySelector(".chart"), shown, cancelChartOptions(
+      op => setFilters(op === state.operator ? { operator: "" } : { operator: op, company: data.operators[op] })));
+  } else {
+    emptyState(card.querySelector(".chart"), t("noCancellations"));
+  }
+  fillTable(card.querySelector(".table-view"), cancelTableColumns(t("operator")), ranked.map(cancelTableRow));
+  const where = [placeLabel(), label(state.company)].filter(Boolean).join(", ");
+  document.getElementById("cancel-operators-note").textContent = t("cancelOperatorsNote", {
+    cancelling: ranked.length, total: eligible.length, min: MIN_BUSES_RANKED, where,
+    shown: state.allCancelOperators ? ranked.length : Math.min(CANCEL_OPERATORS_SHOWN, ranked.length),
   });
-  fillTable(card.querySelector(".table-view"),
-    [{ label: t("companyColumn") }, { label: t("cancelled"), number: true }, { label: t("buses"), number: true }, { label: t("perDayPer100"), number: true }],
-    rows.map(row => row.table));
+  const more = document.getElementById("cancel-operators-more");
+  more.hidden = ranked.length <= CANCEL_OPERATORS_SHOWN;
+  more.textContent = state.allCancelOperators ? t("showTopOperators", { shown: CANCEL_OPERATORS_SHOWN }) : t("showAllOperators", { total: ranked.length });
 }
 
 function renderTrend(slice, [first, last]) {
@@ -732,6 +816,81 @@ function renderTrend(slice, [first, last]) {
   container.replaceChildren(root);
 }
 
+// ---------- best and worst: a severity score ----------
+
+// What a passenger loses, by type: a line interrupted or a departure cancelled leaves
+// them without a bus; a deviation or a delay still gets them there.
+const SEVERITY = {
+  "Service interrupted": 3,
+  "Cancelled departures": 2,
+  "Deviation, stops not served": 1,
+  "Delays, irregular service": 1,
+  "Timetable change": 0.5,
+  Other: 0.5,
+};
+const MIN_BUSES_PODIUM = 50;
+const PODIUM = 3;
+
+function renderPodium(inRange) {
+  const card = document.getElementById("card-podium");
+  const groups = countGroups(inRange, line => line.operator, { ...placeFilters(), company: state.company });
+  const weights = data.types.map(type => SEVERITY[type] ?? 1);
+  const ranked = Object.keys(data.operators)
+    .filter(op => !state.company || data.operators[op] === state.company)
+    .map(op => ({ op, buses: buses(`o:${op}`, whereKey()), byType: groups.get(op)?.byType || data.types.map(() => 0) }))
+    .filter(row => row.buses >= MIN_BUSES_PODIUM)
+    .map(row => {
+      const points = row.byType.map((n, i) => n * weights[i]);
+      const score = rate(points.reduce((a, b) => a + b, 0), row.buses);
+      return { ...row, points, score, total: row.byType.reduce((a, b) => a + b, 0) };
+    })
+    // Worst first; among equal scores, the operating company with more buses ranks
+    // better, having kept more of them running.
+    .sort((a, b) => b.score - a.score || a.buses - b.buses);
+  const worst = ranked.slice(0, Math.min(PODIUM, Math.ceil(ranked.length / 2)));
+  const best = ranked.slice(worst.length).slice(-PODIUM).reverse();
+  const top = Math.max(0, ...ranked.map(row => row.score));
+  const toRows = rows => rows.map(row => ({
+    key: row.op,
+    label: row.op,
+    total: row.score,
+    dimmed: Boolean(state.operator) && row.op !== state.operator,
+    segments: row.points.map((p, i) => ({ value: rate(p, row.buses), color: TYPE_COLORS[i] })),
+    tip: {
+      head: `${row.op} · ${oneDecimal.format(row.score)} ${t("severityUnit")}`,
+      rows: row.byType
+        .map((n, i) => ({ value: whole.format(n), label: `${label(data.types[i])} × ${whole.format(weights[i])}`, color: TYPE_COLORS[i], n }))
+        .filter(r => r.n > 0),
+      foot: t("rowFoot", { disruptions: whole.format(row.total), buses: whole.format(row.buses) }),
+    },
+  }));
+  const options = {
+    axisTitle: t("severityAxis"),
+    unitLabel: t("severityUnit"),
+    format: value => oneDecimal.format(value),
+    axisMax: top,
+    onClick: op => setFilters(op === state.operator ? { operator: "" } : { operator: op, company: data.operators[op] }),
+  };
+  card.querySelector(".podium-worst h3").textContent = t("podiumWorst", { n: worst.length || PODIUM });
+  card.querySelector(".podium-best h3").textContent = t("podiumBest", { n: best.length || PODIUM });
+  const worstBox = card.querySelector(".podium-worst .podium-chart");
+  const bestBox = card.querySelector(".podium-best .podium-chart");
+  if (worst.length) barChart(worstBox, toRows(worst), options);
+  else emptyState(worstBox, t("noBuses"));
+  if (best.length) barChart(bestBox, toRows(best), options);
+  else emptyState(bestBox, t("podiumTooFew"));
+  const tiedBest = ranked.filter(row => row.score === 0).length;
+  const where = [placeLabel(), label(state.company)].filter(Boolean).join(", ");
+  document.getElementById("podium-note").textContent = t("podiumNote", {
+    total: ranked.length, min: MIN_BUSES_PODIUM, where, tied: best.length && best[0].score === 0 && tiedBest > best.length ? tiedBest : 0,
+  });
+  fillTable(card.querySelector(".table-view"),
+    [{ label: t("operator") }, { label: t("companyColumn") }, { label: t("disruptions"), number: true }, { label: t("buses"), number: true },
+      ...data.types.map(type => ({ label: label(type), number: true })), { label: t("severityColumn"), number: true }],
+    ranked.map(row => [row.op, label(data.operators[row.op]), whole.format(row.total), whole.format(row.buses),
+      ...row.byType.map(n => whole.format(n)), oneDecimal.format(row.score)]));
+}
+
 // ---------- tiles and list ----------
 
 function renderTiles(slice, range) {
@@ -756,8 +915,9 @@ function renderTiles(slice, range) {
       }) : ""],
   ];
   const cancelled = slice.reduce((sum, d) => sum + cancelledIn(d, range), 0);
+  const days = range[1] - range[0] + 1;
   tiles.splice(2, 0, [t("cancelled"), whole.format(cancelled),
-    t("tileCancelNote", { perDay: oneDecimal.format(cancelled / (range[1] - range[0] + 1)) })]);
+    t("tileCancelNote", { perDay: oneDecimal.format(cancelled / days), share: pctValue(cancelShare(cancelled, departures(whoKey(), whereKey()), days)) })]);
   document.getElementById("tiles").replaceChildren(...tiles.map(([label, value, note], i) => {
     const tile = element("div", "tile");
     tile.append(element("div", "tile-label", label), element("div", `tile-value${i >= 3 ? " text" : ""}`, value), element("div", "tile-note", note));
@@ -1340,6 +1500,7 @@ function render() {
   document.getElementById("reset").hidden = !state.department && !state.commune && !state.company && !state.operator && state.period === "all";
 
   renderTiles(slice, range);
+  renderPodium(inRange);
   const companyOrder = renderCompanies(inRange);
   renderDepartments(inRange);
   renderTrend(slice, range);
@@ -1347,6 +1508,7 @@ function render() {
   renderCancelDays(slice, range);
   renderCancelCompanies(inRange, range);
   renderOperators(inRange);
+  renderCancelOperators(inRange, range);
   renderList(slice);
   renderDistance(inRange);
   renderMap(inRange);
@@ -1513,6 +1675,7 @@ function fillLegends() {
 function applyLanguage() {
   const locale = t("locale");
   oneDecimal = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  twoDecimals = new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   whole = new Intl.NumberFormat(locale);
   dayFormat = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", timeZone: "UTC" });
   document.documentElement.lang = state.language;
@@ -1574,6 +1737,10 @@ function init() {
   });
   document.getElementById("operators-more").addEventListener("click", () => {
     state.allOperators = !state.allOperators;
+    render();
+  });
+  document.getElementById("cancel-operators-more").addEventListener("click", () => {
+    state.allCancelOperators = !state.allCancelOperators;
     render();
   });
   for (const toggle of document.querySelectorAll(".table-toggle")) {

@@ -108,15 +108,34 @@ const STRINGS = {
     stamp: v => `${v.day}, ${v.time}`,
     cancelDaysTitle: "Departures cancelled each day",
     cancelDaysNote: "Departures listed in the cancellation messages, on each day the message is in effect. Lighter bars mark days with fewer than 48 snapshots.",
-    cancelCompaniesTitle: "Departures cancelled per 100 buses a day, by company",
+    cancelCompaniesTitle: "Share of departures cancelled, by company",
     cancelCompaniesNoteCount: "Cancelled departures in the period, as listed in the messages. Click a bar to filter.",
-    cancelCompaniesNote: "Cancelled departures in the period, divided by the days in it and by the company's buses in service. Click a bar to filter.",
+    cancelCompaniesNote: "Cancelled departures in the period, as a share of the departures the timetables schedule. Click a bar to filter.",
+    cancelOperatorsTitle: "Share of departures cancelled, by operating company",
+    cancelOperatorsTitleCount: "Departures cancelled, by operating company",
+    cancelOperatorsNote: v =>
+      `${v.cancelling} of the ${v.total} operating companies with at least ${v.min} buses in service${v.where ? ` (${v.where})` : ""} cancelled departures in the period` +
+      `${v.shown < v.cancelling ? `; the ${v.shown} highest are shown` : ""}. Click a bar to filter.`,
+    noCancellations: "No cancelled departures in the period and filters.",
     cancelled: "Cancelled departures",
     cancelledShort: "cancelled departures",
-    perDayPer100: "per 100 buses a day",
-    axisCancelRate: v => `Cancelled departures per 100 buses a day${v.where ? `, ${v.where}` : ""}`,
-    cancelRowFoot: v => `${v.departures} cancelled departures over ${v.days} days, ${v.buses} buses in service`,
-    tileCancelNote: v => `listed in the messages; ${v.perDay} a day on average`,
+    scheduled: "Departures scheduled",
+    scheduledShort: v => `departures scheduled over ${v.days} day${v.days === 1 ? "" : "s"}`,
+    shareCancelled: "% cancelled",
+    ofScheduled: "of scheduled departures",
+    axisCancelShare: v => `% of scheduled departures cancelled${v.where ? `, ${v.where}` : ""}`,
+    tileCancelNote: v => `listed in the messages: ${v.share} of those scheduled, ${v.perDay} a day`,
+    podiumTitle: "The worst and the best operating companies",
+    podiumWorst: v => `Worst ${v.n}`,
+    podiumBest: v => `Best ${v.n}`,
+    podiumNote: v =>
+      `Severity score: disruptions per 100 buses, each weighted by what passengers lose (line interrupted ×3, departures cancelled ×2, deviation or delays ×1, other ×0.5). ` +
+      `${v.total === 1 ? "Only one operating company has" : `Ranked among the ${v.total} operating companies with`} at least ${v.min} buses in service${v.where ? ` (${v.where})` : ""}` +
+      `${v.tied ? `; ${v.tied} have no disruption at all, and the best shown are those with the most buses` : ""}. Per 100 buses on either scale. Click a bar to filter.`,
+    podiumTooFew: "Too few operating companies to rank.",
+    severityUnit: "severity points per 100 buses",
+    severityAxis: "Severity points per 100 buses in service",
+    severityColumn: "Severity per 100 buses",
     mapTitle: "Disruptions per 100 buses, across Île-de-France",
     mapNote: v =>
       `Each spike is a city, as tall as the disruptions per 100 buses on the lines serving it and its neighbours (within about 2 km); cities with no disruption of their own are left out. ` +
@@ -249,15 +268,34 @@ const STRINGS = {
     stamp: v => `${v.day} à ${v.time}`,
     cancelDaysTitle: "Départs supprimés chaque jour",
     cancelDaysNote: "Départs listés dans les messages de suppression, chaque jour où le message est en vigueur. Les barres claires marquent les jours de moins de 48 relevés.",
-    cancelCompaniesTitle: "Départs supprimés pour 100 bus par jour, par groupe",
+    cancelCompaniesTitle: "Part des départs supprimés, par groupe",
     cancelCompaniesNoteCount: "Départs supprimés sur la période, tels que listés dans les messages. Cliquez sur une barre pour filtrer.",
-    cancelCompaniesNote: "Départs supprimés sur la période, divisés par son nombre de jours et par les bus en service du groupe. Cliquez sur une barre pour filtrer.",
+    cancelCompaniesNote: "Départs supprimés sur la période, en part des départs que prévoient les horaires. Cliquez sur une barre pour filtrer.",
+    cancelOperatorsTitle: "Part des départs supprimés, par exploitant",
+    cancelOperatorsTitleCount: "Départs supprimés, par exploitant",
+    cancelOperatorsNote: v =>
+      `${v.cancelling} des ${v.total} exploitants ayant au moins ${v.min} bus en service${v.where ? ` (${v.where})` : ""} ont supprimé des départs sur la période` +
+      `${v.shown < v.cancelling ? ` ; les ${v.shown} plus élevés sont affichés` : ""}. Cliquez sur une barre pour filtrer.`,
+    noCancellations: "Aucun départ supprimé sur la période et les filtres.",
     cancelled: "Départs supprimés",
     cancelledShort: "départs supprimés",
-    perDayPer100: "pour 100 bus par jour",
-    axisCancelRate: v => `Départs supprimés pour 100 bus par jour${v.where ? `, ${v.where}` : ""}`,
-    cancelRowFoot: v => `${v.departures} départs supprimés sur ${v.days} jours, ${v.buses} bus en service`,
-    tileCancelNote: v => `listés dans les messages ; ${v.perDay} par jour en moyenne`,
+    scheduled: "Départs prévus",
+    scheduledShort: v => `départs prévus sur ${v.days} jour${v.days === 1 ? "" : "s"}`,
+    shareCancelled: "% supprimés",
+    ofScheduled: "des départs prévus",
+    axisCancelShare: v => `% des départs prévus supprimés${v.where ? `, ${v.where}` : ""}`,
+    tileCancelNote: v => `listés dans les messages : ${v.share} des départs prévus, ${v.perDay} par jour`,
+    podiumTitle: "Les pires et les meilleurs exploitants",
+    podiumWorst: v => (v.n === 1 ? "Le pire" : `Les ${v.n} pires`),
+    podiumBest: v => (v.n === 1 ? "Le meilleur" : `Les ${v.n} meilleurs`),
+    podiumNote: v =>
+      `Score de gravité : les perturbations pour 100 bus, chacune pondérée par ce que perd le voyageur (ligne interrompue ×3, départs supprimés ×2, déviation ou retards ×1, autre ×0,5). ` +
+      `${v.total === 1 ? "Un seul exploitant a" : `Classement des ${v.total} exploitants ayant`} au moins ${v.min} bus en service${v.where ? ` (${v.where})` : ""}` +
+      `${v.tied ? ` ; ${v.tied} n'ont aucune perturbation, et les meilleurs affichés sont ceux qui ont le plus de bus` : ""}. Pour 100 bus quelle que soit l'échelle. Cliquez sur une barre pour filtrer.`,
+    podiumTooFew: "Trop peu d'exploitants pour un classement.",
+    severityUnit: "points de gravité pour 100 bus",
+    severityAxis: "Points de gravité pour 100 bus en service",
+    severityColumn: "Gravité pour 100 bus",
     mapTitle: "Perturbations pour 100 bus, sur toute l'Île-de-France",
     mapNote: v =>
       `Chaque pic est une commune, aussi haut que le nombre de perturbations pour 100 bus sur les lignes qui la desservent, elle et ses voisines (à 2 km environ) ; les communes sans perturbation propre sont omises. ` +

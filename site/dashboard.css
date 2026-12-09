@@ -553,3 +553,19 @@ html[lang="fr"] .card::after { content: "Source : Île-de-France Mobilités (PRI
   h1 { font-size: 28px; }
   .subtitle { font-size: 15px; }
 }
+
+/* Best and worst: two rankings side by side, on one scale. */
+.podium {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 32px;
+}
+.podium h3 {
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.podium[hidden] { display: none; }
+@media (max-width: 900px) {
+  .podium { grid-template-columns: minmax(0, 1fr); }
+}

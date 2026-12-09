@@ -8,9 +8,9 @@ writes ``data/dashboard_data.json``:
 - the bus lines those disruptions touch, with their operating company, département and
   the communes they serve;
 - the communes served by bus;
-- the number of buses in service for every company or operating company, in all of
-  Île-de-France, in each département and in each commune, so the dashboard can divide
-  by them under any filter.
+- the number of buses in service, and of departures scheduled on the reference day, for
+  every company or operating company, in all of Île-de-France, in each département and
+  in each commune, so the dashboard can divide by them under any filter.
 
 A "disruption" is one PRIM traffic message with severity BLOQUANTE or PERTURBEE that
 touches a bus line or one of its stops, and is not caused by road works. Its type and
@@ -204,12 +204,15 @@ def peak_buses(trips: pd.DataFrame) -> int:
     return int(in_progress.max())
 
 
-def buses_per_group(spans: pd.DataFrame, line_communes: pd.DataFrame) -> dict[str, int]:
-    """Return the buses in service of every (who, where) pair, keyed as WHO_PREFIXES.
+def per_group(
+    spans: pd.DataFrame, line_communes: pd.DataFrame, measure
+) -> dict[str, int]:
+    """Return ``measure`` of the trips of every (who, where) pair, keyed as WHO_PREFIXES.
 
-    A group's buses are its own peak, not the sum of its parts' peaks: two operating
-    companies do not reach their peak at the same minute. A commune's buses are those of
-    every line serving it.
+    ``measure`` is peak_buses (a group's buses are its own peak, not the sum of its
+    parts' peaks: two operating companies do not reach their peak at the same minute)
+    or len (the departures scheduled that day). A commune's trips are those of every
+    line serving it.
     """
     by_commune = spans.merge(line_communes, on="id_line")
     counts = {}
@@ -222,7 +225,7 @@ def buses_per_group(spans: pd.DataFrame, line_communes: pd.DataFrame) -> dict[st
                 group = dict(zip(columns, values, strict=True))
                 key_who = who_prefix + group[who] if who else who_prefix
                 key_where = where_prefix + group[where] if where else where_prefix
-                counts[f"{key_who}|{key_where}"] = peak_buses(trips)
+                counts[f"{key_who}|{key_where}"] = int(measure(trips))
     return counts
 
 
@@ -394,7 +397,9 @@ def main() -> None:
         ),
         "communes": communes,
         "commune_lonlat": commune_lonlat,
-        "buses": buses_per_group(spans, line_communes),
+        "buses": per_group(spans, line_communes, peak_buses),
+        # Departures scheduled on the reference day: one per bus trip.
+        "departures": per_group(spans, line_communes, len),
         "lines": lines,
         "disruptions": disruptions,
     }

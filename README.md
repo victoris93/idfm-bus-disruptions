@@ -97,8 +97,8 @@ folder. `raw/snapshots/`, `history/` and `static/` are kept in Drive
 `dashboard_data.json` holds the disruptions (title, type, reason, lines, first and last
 time seen, and the days they were live as `[first, last]` runs of day numbers counted
 from `first_day`), the bus lines they touch (with the communes they serve), the communes
-served by bus, the snapshots taken each day, and the buses in service of every
-(who, where) pair, keyed `who|where`: who is `*`, `c:<company>` or
+served by bus, the snapshots taken each day, and the buses in service and departures
+scheduled of every (who, where) pair, keyed `who|where`: who is `*`, `c:<company>` or
 `o:<operating company>`, where is `*`, `d:<département>` or `m:<INSEE code>`.
 
 ## How the dashboard is computed
@@ -131,7 +131,14 @@ served by bus, the snapshots taken each day, and the buses in service of every
   "en raison de …" phrase is read first.
 - **Cancelled departures**: the departure times a cancellation message lists
   ("06h57, 07h21…"), counted once per day the message is live, copies merged; times
-  bounding a period ("de 9h30 à 12h30", "à partir de 20h") are left out.
+  bounding a period ("de 9h30 à 12h30", "à partir de 20h") are left out. The share
+  cancelled divides them by the departures scheduled on the reference Tuesday (one per
+  GTFS bus trip) times the days in the period.
+- **Best and worst operating companies**: a severity score, disruptions per 100 buses
+  each weighted by what a passenger loses: a line interrupted 3, cancelled departures 2
+  (no bus at all), a deviation or delays 1 (the bus still comes), a timetable change or
+  other message 0.5 (`SEVERITY` in `site/dashboard.js`). Only operating companies with
+  at least 50 buses in service are ranked; equal scores go to the one with more buses.
 
 ## Limits
 
@@ -142,7 +149,12 @@ served by bus, the snapshots taken each day, and the buses in service of every
 - Cancelled departures are only those a message lists by time: cancellations without a
   message, or announced as "some departures", are not counted. Only the latest text of
   an updated message is kept.
-- The bus counts come from one weekday's timetable, recounted each month.
+- The bus counts come from one weekday's timetable, recounted each month. Weekends and
+  holidays schedule fewer departures, so over them the share of departures cancelled is
+  a little low.
+- The severity weights are a judgement, not a measurement: a cancellation message
+  counts the same whether it lists one departure or forty (the share of departures
+  cancelled measures that).
 - One third-party archive of PRIM incidents exists
   ([Suivi-trafic-IDF](https://github.com/L59Kcvot/Suivi-trafic-IDF), since 26 Sept 2026),
   but it is not used: on 7 Dec it held 58 live bus incidents against 675 in PRIM's feed,
