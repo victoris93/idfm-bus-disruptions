@@ -131,10 +131,9 @@ const STRINGS = {
     podiumNote: v =>
       `Severity score: disruptions per 100 buses, each weighted by what passengers lose (line interrupted ×3, departures cancelled ×2, deviation or delays ×1, other ×0.5). ` +
       `${v.total === 1 ? "Only one operating company has" : `Ranked among the ${v.total} operating companies with`} at least ${v.min} buses in service${v.where ? ` (${v.where})` : ""}` +
-      `${v.tied ? `; ${v.tied} have no disruption at all, and the best shown are those with the most buses` : ""}. Per 100 buses on either scale. Click a bar to filter.`,
+      `${v.tied ? `; ${v.tied} have no disruption at all, and the best shown are those with the most buses` : ""}. Per 100 buses on either scale. Click a block to filter.`,
     podiumTooFew: "Too few operating companies to rank.",
     severityUnit: "severity points per 100 buses",
-    severityAxis: "Severity points per 100 buses in service",
     severityColumn: "Severity per 100 buses",
     mapTitle: "Disruptions per 100 buses, across Île-de-France",
     mapNote: v =>
@@ -291,10 +290,9 @@ const STRINGS = {
     podiumNote: v =>
       `Score de gravité : les perturbations pour 100 bus, chacune pondérée par ce que perd le voyageur (ligne interrompue ×3, départs supprimés ×2, déviation ou retards ×1, autre ×0,5). ` +
       `${v.total === 1 ? "Un seul exploitant a" : `Classement des ${v.total} exploitants ayant`} au moins ${v.min} bus en service${v.where ? ` (${v.where})` : ""}` +
-      `${v.tied ? ` ; ${v.tied} n'ont aucune perturbation, et les meilleurs affichés sont ceux qui ont le plus de bus` : ""}. Pour 100 bus quelle que soit l'échelle. Cliquez sur une barre pour filtrer.`,
+      `${v.tied ? ` ; ${v.tied} n'ont aucune perturbation, et les meilleurs affichés sont ceux qui ont le plus de bus` : ""}. Pour 100 bus quelle que soit l'échelle. Cliquez sur un bloc pour filtrer.`,
     podiumTooFew: "Trop peu d'exploitants pour un classement.",
     severityUnit: "points de gravité pour 100 bus",
-    severityAxis: "Points de gravité pour 100 bus en service",
     severityColumn: "Gravité pour 100 bus",
     mapTitle: "Perturbations pour 100 bus, sur toute l'Île-de-France",
     mapNote: v =>

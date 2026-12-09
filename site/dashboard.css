@@ -569,3 +569,6 @@ html[lang="fr"] .card::after { content: "Source : Île-de-France Mobilités (PRI
 @media (max-width: 900px) {
   .podium { grid-template-columns: minmax(0, 1fr); }
 }
+.chart text.podium-name { font-size: 13px; }
+.chart text.podium-rank { font-size: 18px; font-weight: 700; fill: #ffffff; }
+.chart text.podium-score { font-size: 12px; font-weight: 600; fill: #ffffff; }

@@ -831,6 +831,55 @@ const SEVERITY = {
 const MIN_BUSES_PODIUM = 50;
 const PODIUM = 3;
 
+const PODIUM_WORST_COLOR = "#e0294a";
+const PODIUM_BEST_COLOR = "#6b6b6b";
+const PODIUM_STEPS = [96, 68, 46]; // block heights of 1st, 2nd and 3rd: rank, not score
+
+// An abstract podium: 2nd, 1st, 3rd from left to right, each block as tall as its rank.
+// Names stand above the blocks; the score and the rank ("=1" when tied) are inside.
+function drawPodium(container, rows, color, tipOf, onClick) {
+  const width = container.clientWidth;
+  const order = rows.length === 1 ? [0] : rows.length === 2 ? [1, 0] : [1, 0, 2];
+  const gap = 6;
+  const blockWidth = Math.min(170, (width - gap * (order.length - 1)) / order.length);
+  const left = (width - blockWidth * order.length - gap * (order.length - 1)) / 2;
+  const names = rows.map(row => wrap(row.op, blockWidth - 8, 13).slice(0, 3));
+  const nameHeight = Math.max(...names.map(lines => lines.length)) * 16 + 8;
+  const base = nameHeight + PODIUM_STEPS[0];
+  const ranks = rows.map(row => rows.findIndex(other => other.score === row.score) + 1);
+  const root = svg("svg", { width, height: base + 2, role: "img", "aria-label": container.parentElement.querySelector("h3").textContent });
+  order.forEach((i, slot) => {
+    const row = rows[i];
+    const x = left + slot * (blockWidth + gap);
+    const height = PODIUM_STEPS[ranks[i] - 1];
+    const group = svg("g", { class: `row${state.operator && row.op !== state.operator ? " dimmed" : ""}`, tabindex: "0", role: "button",
+      "aria-label": `${ranks[i]}. ${row.op}: ${oneDecimal.format(row.score)} ${t("severityUnit")}` }, root);
+    svg("rect", { x, y: 0, width: blockWidth, height: base, fill: "transparent" }, group);
+    names[i].forEach((line, n) => {
+      const text = svgText(group, x + blockWidth / 2, base - height - 8 - (names[i].length - 1 - n) * 16, line, { "text-anchor": "middle", class: "podium-name" });
+      if (n === names[i].length - 1 && wrap(row.op, blockWidth - 8, 13).length > 3) text.textContent = truncate(`${line}…`, blockWidth - 8);
+    });
+    svg("path", { d: `M${x},${base}V${base - height + 4}A4,4 0 0 1 ${x + 4},${base - height}H${x + blockWidth - 4}A4,4 0 0 1 ${x + blockWidth},${base - height + 4}V${base}Z`, fill: color, class: "mark" }, group);
+    const tied = ranks.filter(r => r === ranks[i]).length > 1;
+    svgText(group, x + blockWidth / 2, base - height + 22, `${tied ? "=" : ""}${ranks[i]}`, { "text-anchor": "middle", class: "podium-rank" });
+    svgText(group, x + blockWidth / 2, base - height + 38, oneDecimal.format(row.score), { "text-anchor": "middle", class: "podium-score" });
+    group.style.cursor = "pointer";
+    group.addEventListener("pointermove", event => showTip(event, tipOf(row)));
+    group.addEventListener("pointerleave", hideTip);
+    group.addEventListener("focus", () => showTipAt(group, tipOf(row)));
+    group.addEventListener("blur", hideTip);
+    group.addEventListener("click", () => onClick(row.op));
+    group.addEventListener("keydown", event => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        onClick(row.op);
+      }
+    });
+  });
+  svg("line", { x1: left - 4, x2: width - left + 4, y1: base + 0.5, y2: base + 0.5, stroke: AXIS }, root);
+  container.replaceChildren(root);
+}
+
 function renderPodium(inRange) {
   const card = document.getElementById("card-podium");
   const groups = countGroups(inRange, line => line.operator, { ...placeFilters(), company: state.company });
@@ -849,35 +898,21 @@ function renderPodium(inRange) {
     .sort((a, b) => b.score - a.score || a.buses - b.buses);
   const worst = ranked.slice(0, Math.min(PODIUM, Math.ceil(ranked.length / 2)));
   const best = ranked.slice(worst.length).slice(-PODIUM).reverse();
-  const top = Math.max(0, ...ranked.map(row => row.score));
-  const toRows = rows => rows.map(row => ({
-    key: row.op,
-    label: row.op,
-    total: row.score,
-    dimmed: Boolean(state.operator) && row.op !== state.operator,
-    segments: row.points.map((p, i) => ({ value: rate(p, row.buses), color: TYPE_COLORS[i] })),
-    tip: {
-      head: `${row.op} · ${oneDecimal.format(row.score)} ${t("severityUnit")}`,
-      rows: row.byType
-        .map((n, i) => ({ value: whole.format(n), label: `${label(data.types[i])} × ${whole.format(weights[i])}`, color: TYPE_COLORS[i], n }))
-        .filter(r => r.n > 0),
-      foot: t("rowFoot", { disruptions: whole.format(row.total), buses: whole.format(row.buses) }),
-    },
-  }));
-  const options = {
-    axisTitle: t("severityAxis"),
-    unitLabel: t("severityUnit"),
-    format: value => oneDecimal.format(value),
-    axisMax: top,
-    onClick: op => setFilters(op === state.operator ? { operator: "" } : { operator: op, company: data.operators[op] }),
-  };
+  const tip = row => ({
+    head: `${row.op} · ${oneDecimal.format(row.score)} ${t("severityUnit")}`,
+    rows: row.byType
+      .map((n, i) => ({ value: whole.format(n), label: `${label(data.types[i])} × ${whole.format(weights[i])}`, color: TYPE_COLORS[i], n }))
+      .filter(r => r.n > 0),
+    foot: t("rowFoot", { disruptions: whole.format(row.total), buses: whole.format(row.buses) }),
+  });
+  const onClick = op => setFilters(op === state.operator ? { operator: "" } : { operator: op, company: data.operators[op] });
   card.querySelector(".podium-worst h3").textContent = t("podiumWorst", { n: worst.length || PODIUM });
   card.querySelector(".podium-best h3").textContent = t("podiumBest", { n: best.length || PODIUM });
   const worstBox = card.querySelector(".podium-worst .podium-chart");
   const bestBox = card.querySelector(".podium-best .podium-chart");
-  if (worst.length) barChart(worstBox, toRows(worst), options);
+  if (worst.length) drawPodium(worstBox, worst, PODIUM_WORST_COLOR, tip, onClick);
   else emptyState(worstBox, t("noBuses"));
-  if (best.length) barChart(bestBox, toRows(best), options);
+  if (best.length) drawPodium(bestBox, best, PODIUM_BEST_COLOR, tip, onClick);
   else emptyState(bestBox, t("podiumTooFew"));
   const tiedBest = ranked.filter(row => row.score === 0).length;
   const where = [placeLabel(), label(state.company)].filter(Boolean).join(", ");
