@@ -914,11 +914,7 @@ function renderPodium(inRange) {
   else emptyState(worstBox, t("noBuses"));
   if (best.length) drawPodium(bestBox, best, PODIUM_BEST_COLOR, tip, onClick);
   else emptyState(bestBox, t("podiumTooFew"));
-  const tiedBest = ranked.filter(row => row.score === 0).length;
-  const where = [placeLabel(), label(state.company)].filter(Boolean).join(", ");
-  document.getElementById("podium-note").textContent = t("podiumNote", {
-    total: ranked.length, min: MIN_BUSES_PODIUM, where, tied: best.length && best[0].score === 0 && tiedBest > best.length ? tiedBest : 0,
-  });
+  document.getElementById("podium-note").textContent = t("podiumNote");
   fillTable(card.querySelector(".table-view"),
     [{ label: t("operator") }, { label: t("companyColumn") }, { label: t("disruptions"), number: true }, { label: t("buses"), number: true },
       ...data.types.map(type => ({ label: label(type), number: true })), { label: t("severityColumn"), number: true }],
@@ -952,7 +948,7 @@ function renderTiles(slice, range) {
   const cancelled = slice.reduce((sum, d) => sum + cancelledIn(d, range), 0);
   const days = range[1] - range[0] + 1;
   tiles.splice(2, 0, [t("cancelled"), whole.format(cancelled),
-    t("tileCancelNote", { perDay: oneDecimal.format(cancelled / days), share: pctValue(cancelShare(cancelled, departures(whoKey(), whereKey()), days)) })]);
+    t("tileCancelNote", { perDay: oneDecimal.format(cancelled / days) })]);
   document.getElementById("tiles").replaceChildren(...tiles.map(([label, value, note], i) => {
     const tile = element("div", "tile");
     tile.append(element("div", "tile-label", label), element("div", `tile-value${i >= 3 ? " text" : ""}`, value), element("div", "tile-note", note));
@@ -1391,7 +1387,7 @@ function renderMap(inRange) {
   };
   const fieldTop = Math.max(...fieldLevel);
   const top = Math.max(...peaks.map(p => p.value), absolute() ? Math.round(fieldTop) : fieldTop);
-  document.getElementById("map-note").textContent = t(absolute() ? "mapCountNote" : "mapNote", { peak: fmt(top) });
+  document.getElementById("map-note").textContent = t("mapNote");
 
   const width = container.clientWidth;
   const side = 24;
@@ -1935,9 +1931,7 @@ function applyLanguage() {
 
   const longDay = new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
   for (const node of document.querySelectorAll(".reference-day")) node.textContent = longDay.format(utcDate(data.reference_day));
-  const start = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(utcDate(data.first_day));
-  document.getElementById("subtitle").textContent =
-    t("subtitle", { start, last: stampLabel(data.updated), days: data.snapshots_per_day.length });
+  document.getElementById("subtitle").textContent = t("subtitle");
   fillLegends();
 }
 

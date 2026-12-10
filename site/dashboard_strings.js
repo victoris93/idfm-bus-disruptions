@@ -12,10 +12,7 @@ const STRINGS = {
     heading: "Disruptions on Île-de-France bus lines",
     language: "Language",
     loadError: v => `The data could not be loaded (${v.error}).`,
-    subtitle: v =>
-      `Disruptions per 100 buses in service, by company, département, type and reason. ` +
-      `Saved from PRIM's live disruption feed every 30 minutes since ${v.start}; last snapshot ` +
-      `${v.last} (Paris time), ${v.days} day${v.days === 1 ? "" : "s"} so far. Road works are left out.`,
+    subtitle: "Disruptions per 100 buses in service, by company, département, type and reason.",
     filters: "Filters",
     period: "Period",
     periods: { all: "All", 30: "Last 30 days", 7: "Last 7 days", 1: "Latest day" },
@@ -34,10 +31,10 @@ const STRINGS = {
     companyNote: "Companies group their local operating companies. Click a bar to filter.",
     departmentTitle: "Disruptions per 100 buses, by département",
     departmentNote: "Each line counts in the département holding most of its stops. Click a bar to filter.",
-    trendTitle: "Disruptions live each day, by type",
+    trendTitle: "Disruptions daily",
     trendNote: "A disruption counts on each day a snapshot lists it while it is in effect. Hollow points mark days with fewer than 48 snapshots.",
-    reasonsTitle: "Reasons given in the messages",
-    reasonsNote: "% of each company's disruptions; columns sorted by how often the reason appears overall.",
+    reasonsTitle: "Reasons",
+    reasonsNote: "% of each company's disruptions",
     operatorsTitle: "Disruptions per 100 buses, by operating company",
     scale: "Scale",
     scales: { rate: "Per 100 buses", count: "Absolute" },
@@ -50,11 +47,6 @@ const STRINGS = {
     axisCount: v => `Disruptions${v.where ? `, ${v.where}` : ""}`,
     axisCancelCount: v => `Cancelled departures${v.where ? `, ${v.where}` : ""}`,
     distanceCountAxis: "Disruptions (log scale)",
-    mapCountNote: v =>
-      `The ground rises with the number of disruptions on the lines serving each city, spread over about 1 km around it. ` +
-      `Each spike, 400 m across, stands at a random 35 to 100% of that level, so the tallest spikes of a cluster show it; the fine grain is rougher where more buses run. The highest level reaches ${v.peak}. Dark lines mark the départements, light ones their arrondissements (Paris's 20 included). ` +
-      `Period and company filters apply. Zoom with Ctrl or ⌘ + scroll, a pinch, a double-click or the buttons, and drag to move. ` +
-      `Click a spike, or pick a city above, to highlight the city and filter the page; click it again to clear.`,
     mapOwnCount: "disruptions in the city",
     listTitle: "The disruptions",
     searchPlaceholder: "Search a line, a word…",
@@ -93,12 +85,12 @@ const STRINGS = {
       `with at least ${v.min} buses in service${v.where ? ` (${v.where})` : ""}.`,
     showAllOperators: v => `Show all ${v.total}`,
     showTopOperators: v => `Show the ${v.shown} highest only`,
-    tileDisruptionsNote: "on bus lines, live in the period",
+    tileDisruptionsNote: "so far",
     tileRate: "Disruptions per 100 buses",
     tileRateNote: v => `${v.buses} buses in service at the peak`,
-    tileType: "Most common type",
+    tileType: "Most common disruption",
     tileTypeNote: v => `${v.share} of the disruptions`,
-    tileReason: "Most common reason given",
+    tileReason: "Most common reason",
     tileReasonNote: v => `${v.share} of the disruptions; ${v.none} give none`,
     moreLines: v => `and ${v.n} more lines`,
     moreOperators: v => `and ${v.n} more companies`,
@@ -107,8 +99,8 @@ const STRINGS = {
       `${v.n} disruption${v.count === 1 ? "" : "s"} ${v.query ? "match the search" : "in the period and filters"}; latest seen first.`,
     showMore: v => `Show ${v.n} more`,
     stamp: v => `${v.day}, ${v.time}`,
-    cancelDaysTitle: "Departures cancelled each day",
-    cancelDaysNote: "Departures listed in the cancellation messages, on each day the message is in effect. Lighter bars mark days with fewer than 48 snapshots.",
+    cancelDaysTitle: "Departures cancelled daily",
+    cancelDaysNote: "Departures listed in the cancellation messages, on each day the message is in effect.",
     cancelCompaniesTitle: "Share of departures cancelled, by company",
     cancelCompaniesNoteCount: "Cancelled departures in the period, as listed in the messages. Click a bar to filter.",
     cancelCompaniesNote: "Cancelled departures in the period, as a share of the departures the timetables schedule. Click a bar to filter.",
@@ -125,22 +117,16 @@ const STRINGS = {
     shareCancelled: "% cancelled",
     ofScheduled: "of scheduled departures",
     axisCancelShare: v => `% of scheduled departures cancelled${v.where ? `, ${v.where}` : ""}`,
-    tileCancelNote: v => `listed in the messages: ${v.share} of those scheduled, ${v.perDay} a day`,
+    tileCancelNote: v => `${v.perDay} a day`,
     podiumTitle: "The worst and the best operating companies",
     podiumWorst: v => `Worst ${v.n}`,
     podiumBest: v => `Best ${v.n}`,
-    podiumNote: v =>
-      `Severity score: disruptions per 100 buses, each weighted by what passengers lose (line interrupted ×3, departures cancelled ×2, deviation or delays ×1, other ×0.5). ` +
-      `${v.total === 1 ? "Only one operating company has" : `Ranked among the ${v.total} operating companies with`} at least ${v.min} buses in service${v.where ? ` (${v.where})` : ""}` +
-      `${v.tied ? `; ${v.tied} have no disruption at all, and the best shown are those with the most buses` : ""}. Per 100 buses on either scale. Click a block to filter.`,
+    podiumNote: "Severity score = 100 × (3 × lines interrupted + 2 × departures cancelled + 1 × deviations or delays + 0.5 × other messages) ÷ buses in service, each term counting the disruptions of that type.",
     podiumTooFew: "Too few operating companies to rank.",
     severityUnit: "severity points per 100 buses",
     severityColumn: "Severity per 100 buses",
     mapTitle: "Disruptions per 100 buses, across Île-de-France",
-    mapNote: v =>
-      `The ground rises with the disruptions per 100 buses on the lines serving each city and its neighbours (within about 2 km), and sinks back away from the cities served by bus. ` +
-      `Each spike, 400 m across, stands at a random 35 to 100% of that level, so the tallest spikes of a cluster show it; the fine grain is rougher where more buses run. The highest level reaches ${v.peak}. Dark lines mark the départements, light ones their arrondissements (Paris's 20 included). ` +
-      `Period and company filters apply. Zoom with Ctrl or ⌘ + scroll, a pinch, a double-click or the buttons, and drag to move. Click a spike, or pick a city above, to highlight the city and filter the page; click it again to clear.`,
+    mapNote: "Bird's-eye view",
     mapAria: "Relief map of disruptions per 100 buses across Île-de-France",
     mapTip: v => `${v.disruptions} disruptions, ${v.buses} buses in service`,
     mapOwnRate: "per 100 buses in the city",
@@ -173,10 +159,7 @@ const STRINGS = {
     heading: "Perturbations sur les lignes de bus d'Île-de-France",
     language: "Langue",
     loadError: v => `Les données n'ont pas pu être chargées (${v.error}).`,
-    subtitle: v =>
-      `Perturbations pour 100 bus en service, par groupe, département, type et motif. ` +
-      `Relevées toutes les 30 minutes dans le flux de perturbations en temps réel de PRIM depuis le ${v.start} ; ` +
-      `dernier relevé le ${v.last} (heure de Paris), ${v.days} jour${v.days === 1 ? "" : "s"} à ce jour. Les travaux sont exclus.`,
+    subtitle: "Perturbations pour 100 bus en service, par groupe, département, type et motif.",
     filters: "Filtres",
     period: "Période",
     periods: { all: "Tout", 30: "30 jours", 7: "7 jours", 1: "Dernier jour" },
@@ -195,10 +178,10 @@ const STRINGS = {
     companyNote: "Chaque groupe réunit ses exploitants locaux. Cliquez sur une barre pour filtrer.",
     departmentTitle: "Perturbations pour 100 bus, par département",
     departmentNote: "Chaque ligne compte dans le département où se trouvent la plupart de ses arrêts. Cliquez sur une barre pour filtrer.",
-    trendTitle: "Perturbations en cours chaque jour, par type",
+    trendTitle: "Perturbations par jour",
     trendNote: "Une perturbation compte chaque jour où un relevé la liste alors qu'elle est en vigueur. Les points creux marquent les jours de moins de 48 relevés.",
-    reasonsTitle: "Motifs donnés dans les messages",
-    reasonsNote: "% des perturbations de chaque groupe ; colonnes triées selon la fréquence du motif sur l'ensemble.",
+    reasonsTitle: "Motifs",
+    reasonsNote: "% des perturbations de chaque groupe",
     operatorsTitle: "Perturbations pour 100 bus, par exploitant",
     scale: "Échelle",
     scales: { rate: "Pour 100 bus", count: "Absolue" },
@@ -211,11 +194,6 @@ const STRINGS = {
     axisCount: v => `Perturbations${v.where ? `, ${v.where}` : ""}`,
     axisCancelCount: v => `Départs supprimés${v.where ? `, ${v.where}` : ""}`,
     distanceCountAxis: "Perturbations (échelle log)",
-    mapCountNote: v =>
-      `Le sol s'élève avec le nombre de perturbations sur les lignes qui desservent chaque commune, réparti sur 1 km environ autour d'elle. ` +
-      `Chaque pic, large de 400 m, monte au hasard entre 35 et 100 % de ce niveau : les plus hauts pics d'un massif le montrent ; le grain fin est plus rugueux là où passent plus de bus. Le niveau le plus haut atteint ${v.peak}. Les lignes foncées marquent les départements, les claires leurs arrondissements (dont les 20 de Paris). ` +
-      `Les filtres de période et de groupe s'appliquent. Zoomez avec Ctrl ou ⌘ + molette, en pinçant, d'un double-clic ou avec les boutons, et faites glisser pour vous déplacer. ` +
-      `Cliquez sur un pic, ou choisissez une commune plus haut, pour mettre la commune en évidence et filtrer la page ; cliquez à nouveau pour annuler.`,
     mapOwnCount: "perturbations dans la commune",
     listTitle: "Les perturbations",
     searchPlaceholder: "Chercher une ligne, un mot…",
@@ -254,10 +232,10 @@ const STRINGS = {
       `ayant au moins ${v.min} bus en service${v.where ? ` (${v.where})` : ""}.`,
     showAllOperators: v => `Afficher les ${v.total}`,
     showTopOperators: v => `N'afficher que les ${v.shown} plus élevés`,
-    tileDisruptionsNote: "sur les lignes de bus, en cours sur la période",
+    tileDisruptionsNote: "à ce jour",
     tileRate: "Perturbations pour 100 bus",
     tileRateNote: v => `${v.buses} bus en service à l'heure de pointe`,
-    tileType: "Type le plus fréquent",
+    tileType: "Perturbation la plus fréquente",
     tileTypeNote: v => `${v.share} des perturbations`,
     tileReason: "Motif le plus fréquent",
     tileReasonNote: v => `${v.share} des perturbations ; ${v.none} n'en donnent aucun`,
@@ -268,8 +246,8 @@ const STRINGS = {
       `${v.n} perturbation${v.count === 1 ? "" : "s"} ${v.query ? (v.count === 1 ? "correspond à la recherche" : "correspondent à la recherche") : "sur la période et les filtres"} ; les plus récentes d'abord.`,
     showMore: v => `Afficher ${v.n} de plus`,
     stamp: v => `${v.day} à ${v.time}`,
-    cancelDaysTitle: "Départs supprimés chaque jour",
-    cancelDaysNote: "Départs listés dans les messages de suppression, chaque jour où le message est en vigueur. Les barres claires marquent les jours de moins de 48 relevés.",
+    cancelDaysTitle: "Départs supprimés par jour",
+    cancelDaysNote: "Départs listés dans les messages de suppression, chaque jour où le message est en vigueur.",
     cancelCompaniesTitle: "Part des départs supprimés, par groupe",
     cancelCompaniesNoteCount: "Départs supprimés sur la période, tels que listés dans les messages. Cliquez sur une barre pour filtrer.",
     cancelCompaniesNote: "Départs supprimés sur la période, en part des départs que prévoient les horaires. Cliquez sur une barre pour filtrer.",
@@ -286,22 +264,16 @@ const STRINGS = {
     shareCancelled: "% supprimés",
     ofScheduled: "des départs prévus",
     axisCancelShare: v => `% des départs prévus supprimés${v.where ? `, ${v.where}` : ""}`,
-    tileCancelNote: v => `listés dans les messages : ${v.share} des départs prévus, ${v.perDay} par jour`,
+    tileCancelNote: v => `${v.perDay} par jour`,
     podiumTitle: "Les pires et les meilleurs exploitants",
     podiumWorst: v => (v.n === 1 ? "Le pire" : `Les ${v.n} pires`),
     podiumBest: v => (v.n === 1 ? "Le meilleur" : `Les ${v.n} meilleurs`),
-    podiumNote: v =>
-      `Score de gravité : les perturbations pour 100 bus, chacune pondérée par ce que perd le voyageur (ligne interrompue ×3, départs supprimés ×2, déviation ou retards ×1, autre ×0,5). ` +
-      `${v.total === 1 ? "Un seul exploitant a" : `Classement des ${v.total} exploitants ayant`} au moins ${v.min} bus en service${v.where ? ` (${v.where})` : ""}` +
-      `${v.tied ? ` ; ${v.tied} n'ont aucune perturbation, et les meilleurs affichés sont ceux qui ont le plus de bus` : ""}. Pour 100 bus quelle que soit l'échelle. Cliquez sur un bloc pour filtrer.`,
+    podiumNote: "Score de gravité = 100 × (3 × lignes interrompues + 2 × départs supprimés + 1 × déviations ou retards + 0,5 × autres messages) ÷ bus en service, chaque terme comptant les perturbations de ce type.",
     podiumTooFew: "Trop peu d'exploitants pour un classement.",
     severityUnit: "points de gravité pour 100 bus",
     severityColumn: "Gravité pour 100 bus",
     mapTitle: "Perturbations pour 100 bus, sur toute l'Île-de-France",
-    mapNote: v =>
-      `Le sol s'élève avec le nombre de perturbations pour 100 bus sur les lignes qui desservent chaque commune et ses voisines (à 2 km environ), et redescend loin des communes desservies. ` +
-      `Chaque pic, large de 400 m, monte au hasard entre 35 et 100 % de ce niveau : les plus hauts pics d'un massif le montrent ; le grain fin est plus rugueux là où passent plus de bus. Le niveau le plus haut atteint ${v.peak}. Les lignes foncées marquent les départements, les claires leurs arrondissements (dont les 20 de Paris). ` +
-      `Les filtres de période et de groupe s'appliquent. Zoomez avec Ctrl ou ⌘ + molette, en pinçant, d'un double-clic ou avec les boutons, et faites glisser pour vous déplacer. Cliquez sur un pic, ou choisissez une commune plus haut, pour mettre la commune en évidence et filtrer la page ; cliquez à nouveau pour annuler.`,
+    mapNote: "Vue à vol d'oiseau",
     mapAria: "Carte en relief des perturbations pour 100 bus en Île-de-France",
     mapTip: v => `${v.disruptions} perturbations, ${v.buses} bus en service`,
     mapOwnRate: "pour 100 bus dans la commune",
