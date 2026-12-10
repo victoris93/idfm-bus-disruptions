@@ -1207,6 +1207,7 @@ function renderDistance(inRange) {
 }
 
 const MAP_SIGMA = 2; // km: how far a city's numbers spread to its neighbours
+const COUNT_SIGMA = 0.7; // km: the same for counts, so that each city's spikes stand on their own
 const MAP_TILT = 0.55; // 1 would be the ground seen from straight above
 const MAP_PEAKS_LABELLED = 6;
 const MAP_ORIGIN = [2.5, 48.7]; // lon, lat
@@ -1218,47 +1219,53 @@ const mapView = { k: 1, x: 0, y: 0 }; // the map's zoom and pan, kept across red
 // Spikes run from pale pink at the foot to the red of their height at the tip.
 const spikeColor = share => rampColor(0.3 + 0.7 * share).fill;
 
-// The ground: Île-de-France drawn as ridgelines, one every NEEDLE_ROW_KM km from north to
-// south, each city a needle standing on the ridgeline nearest to it. Drawn back to
-// front, every line hides what stands behind it, so the needles make a field of spikes.
-const NEEDLE_ROW_KM = 1;
-const MASK_STEP = 0.5; // km between the samples that tell inside from outside
-let rowRuns = null; // per ridgeline, the stretches inside Île-de-France; borders never change
+// The ground: Île-de-France drawn as a relief of small square columns, as tall as the
+// disruptions around them. Each column also gets a random grain, a little
+// higher where more buses run, so the land reads as rough ground and the disrupted towns
+// rise out of it as clusters of spikes.
+const CELL_SIZES = [0.05, 0.1, 0.2, 0.4, 0.8, 1.6]; // km; the finest that the screen and the budget allow
+const CELL_BUDGET = 320000; // columns drawn at most
+const FIELD_STEP = 0.5; // km between the points where the disruptions around are computed
+const SPIKE_KM = 0.4; // width of a spike on the ground, whatever the zoom
+const GROUND = [233, 231, 240]; // the top of bare ground, a pale lavender grey
+const groundRows = new Map(); // cell size → per row of cells, the [west, east] stretches inside Île-de-France
 
-function insideRings(rings, x, y) {
-  let inside = false;
-  for (const { ring, box } of rings) {
-    if (x < box[0] || x > box[1] || y < box[2] || y > box[3]) continue;
-    for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
-      const [xi, yi] = ring[i], [xj, yj] = ring[j];
-      if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
-    }
-  }
-  return inside;
-}
-
-// For each ridgeline (index 0 = the southernmost), its [west, east] stretches in km.
-function ridgelineRuns(shapes, x0, y0, x1, y1) {
-  if (rowRuns) return rowRuns;
-  const rings = shapes.map(({ ring }) => ({
-    ring, box: [Math.min(...ring.map(p => p[0])), Math.max(...ring.map(p => p[0])), Math.min(...ring.map(p => p[1])), Math.max(...ring.map(p => p[1]))],
-  }));
-  rowRuns = [];
-  for (let y = y0; y <= y1; y += NEEDLE_ROW_KM) {
+// For rows of cells `cell` km high from y0 northwards, the stretches of each row's centre
+// line inside the départements.
+function scanRows(rings, y0, rowCount, cell) {
+  const rows = [];
+  for (let j = 0; j < rowCount; j += 1) {
+    const y = y0 + (j + 0.5) * cell;
     const runs = [];
-    let start = null;
-    for (let x = x0; x <= x1 + MASK_STEP; x += MASK_STEP) {
-      const inside = x <= x1 && insideRings(rings, x, y);
-      if (inside && start === null) start = x;
-      if (!inside && start !== null) {
-        runs.push([start, x - MASK_STEP]);
-        start = null;
+    for (const ring of rings) {
+      const xs = [];
+      for (let i = 0, k = ring.length - 1; i < ring.length; k = i, i += 1) {
+        const [xi, yi] = ring[i], [xk, yk] = ring[k];
+        if ((yi > y) !== (yk > y)) xs.push(xi + ((y - yi) * (xk - xi)) / (yk - yi));
       }
+      xs.sort((a, b) => a - b);
+      for (let i = 0; i + 1 < xs.length; i += 2) runs.push([xs[i], xs[i + 1]]);
     }
-    rowRuns.push(runs);
+    // Neighbouring départements' borders do not quite meet: close the slivers between them.
+    runs.sort((a, b) => a[0] - b[0]);
+    const merged = [];
+    for (const run of runs) {
+      const last = merged.at(-1);
+      if (last && run[0] - last[1] < 0.5) last[1] = Math.max(last[1], run[1]);
+      else merged.push([...run]);
+    }
+    rows.push(merged);
   }
-  return rowRuns;
+  return rows;
 }
+
+// A number in [0, 1) fixed for each cell, so the grain stays put as the map moves.
+function cellNoise(i, j, salt) {
+  let h = Math.imul(i, 374761393) + Math.imul(j, 668265263) + Math.imul(salt, 1013904223);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
 const toKm = ([lon, lat]) => [(lon - MAP_ORIGIN[0]) * MAP_KM[0], (lat - MAP_ORIGIN[1]) * MAP_KM[1]];
 
 function renderMap(inRange) {
@@ -1292,55 +1299,94 @@ function renderMap(inRange) {
     return emptyState(container, t("noBuses"));
   }
 
-  // Disruptions per 100 buses around a city: its neighbours' disruptions and buses are
-  // added with weights that fall off with distance, so a city with few buses cannot make
-  // a peak on its own.
+  // Disruptions per 100 buses around a point: the cities' disruptions and buses are added
+  // with weights that fall off with distance, so a city with few buses cannot make a peak
+  // on its own. With counts, each city's own count spreads over COUNT_SIGMA only.
   const reach = 3 * MAP_SIGMA;
+  const buckets = new Map(); // cities by square of `reach` km
+  const bucketOf = (i, j) => (i + 500) * 1000 + j + 500;
   for (const place of places) {
-    let disruptions = 0, busCount = 0;
-    for (const other of places) {
-      const dx = other.x - place.x, dy = other.y - place.y;
-      if (Math.abs(dx) > reach || Math.abs(dy) > reach) continue;
-      const w = Math.exp(-(dx * dx + dy * dy) / (2 * MAP_SIGMA * MAP_SIGMA));
-      disruptions += w * other.disruptions;
-      busCount += w * other.buses;
+    const key = bucketOf(Math.floor(place.x / reach), Math.floor(place.y / reach));
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key).push(place);
+  }
+  // [disruptions, buses, cities] around (x, y), each weighted by distance.
+  const around = (x, y, sigma) => {
+    const sums = [0, 0, 0];
+    const [bx, by] = [Math.floor(x / reach), Math.floor(y / reach)];
+    for (let i = bx - 1; i <= bx + 1; i += 1) {
+      for (let j = by - 1; j <= by + 1; j += 1) {
+        for (const other of buckets.get(bucketOf(i, j)) || []) {
+          const dx = other.x - x, dy = other.y - y;
+          if (Math.abs(dx) > reach || Math.abs(dy) > reach) continue;
+          const w = Math.exp(-(dx * dx + dy * dy) / (2 * sigma * sigma));
+          sums[0] += w * other.disruptions;
+          sums[1] += w * other.buses;
+          sums[2] += w;
+        }
+      }
     }
+    return sums;
+  };
+  for (const place of places) {
+    const [disruptions, busCount] = around(place.x, place.y, MAP_SIGMA);
     place.value = absolute() ? place.disruptions : (100 * disruptions) / busCount;
   }
-  // Every city served by bus stands as a needle, as tall as the rate around it; with
-  // counts, only the cities with disruptions of their own.
   const peaks = places.filter(place => place.value > 0);
   if (!peaks.length) {
     document.getElementById("map-note").textContent = "";
     return emptyState(container, t("noBuses"));
   }
-  const top = Math.max(...peaks.map(p => p.value));
-  document.getElementById("map-note").textContent = t(absolute() ? "mapCountNote" : "mapNote", { peak: fmt(top) });
 
   // Projection: km east and north, the north tilted away.
   const shapes = Object.entries(borders).map(([code, ring]) => ({ code, ring: ring.map(toKm) }));
   const all = shapes.flatMap(s => s.ring);
   const x0 = Math.min(...all.map(p => p[0])), x1 = Math.max(...all.map(p => p[0]));
   const y0 = Math.min(...all.map(p => p[1])), y1 = Math.max(...all.map(p => p[1]));
-  const runs = ridgelineRuns(shapes, x0, y0, x1, y1);
-  // Each city stands on its nearest ridgeline.
-  const rows = runs.map(() => []);
-  for (const place of peaks) {
-    place.row = Math.max(0, Math.min(runs.length - 1, Math.round((place.y - y0) / NEEDLE_ROW_KM)));
-    place.rowY = y0 + place.row * NEEDLE_ROW_KM;
-    rows[place.row].push(place);
+  const regionArea = shapes.reduce((sum, { ring }) =>
+    sum + Math.abs(ring.reduce((a, [x, y], i) => a + x * ring[(i + 1) % ring.length][1] - ring[(i + 1) % ring.length][0] * y, 0)) / 2, 0);
+
+  // The ground's height on a grid every FIELD_STEP km: the rate around each point, sinking
+  // to the ground away from the cities, and the grain, higher where more buses run (in
+  // widths of a column, so the ground looks as rough at every zoom).
+  const fieldCols = Math.ceil((x1 - x0) / FIELD_STEP) + 2, fieldRows = Math.ceil((y1 - y0) / FIELD_STEP) + 2;
+  const fieldLevel = new Float32Array(fieldCols * fieldRows), fieldGrain = new Float32Array(fieldCols * fieldRows);
+  for (let b = 0; b < fieldRows; b += 1) {
+    for (let a = 0; a < fieldCols; a += 1) {
+      const [x, y] = [x0 + a * FIELD_STEP, y0 + b * FIELD_STEP];
+      const [disruptions, busCount, cityWeight] = around(x, y, MAP_SIGMA);
+      fieldLevel[b * fieldCols + a] = absolute() ? around(x, y, COUNT_SIGMA)[0]
+        : busCount > 0 ? ((100 * disruptions) / busCount) * Math.min(1, cityWeight) ** 2 : 0;
+      fieldGrain[b * fieldCols + a] = 0.3 + (1 - Math.exp(-busCount / 40));
+    }
   }
-  for (const row of rows) row.sort((a, b) => a.x - b.x);
+  const fieldAt = (field, x, y) => {
+    const [fa, fb] = [(x - x0) / FIELD_STEP, (y - y0) / FIELD_STEP];
+    const a = Math.max(0, Math.min(fieldCols - 2, Math.floor(fa))), b = Math.max(0, Math.min(fieldRows - 2, Math.floor(fb)));
+    const [u, v] = [fa - a, fb - b];
+    const at = b * fieldCols + a;
+    return (field[at] * (1 - u) + field[at + 1] * u) * (1 - v) + (field[at + fieldCols] * (1 - u) + field[at + fieldCols + 1] * u) * v;
+  };
+  const fieldTop = Math.max(...fieldLevel);
+  const top = Math.max(...peaks.map(p => p.value), absolute() ? Math.round(fieldTop) : fieldTop);
+  document.getElementById("map-note").textContent = t(absolute() ? "mapCountNote" : "mapNote", { peak: fmt(top) });
+
   const width = container.clientWidth;
   const side = 24;
   const scale = (width - 2 * side) / (x1 - x0);
   const peakHeight = Math.min(260, width * 0.26);
   const lift = value => (top > 0 ? (value / top) * peakHeight : 0);
   const depth = y => (y1 - y) * scale * MAP_TILT;
-  const margin = 44 + Math.max(0, ...peaks.map(p => lift(p.value) - depth(p.rowY)));
+  let rise = 0; // how far the highest ground stands above the map's back edge
+  for (let b = 0; b < fieldRows; b += 1) {
+    for (let a = 0; a < fieldCols; a += 1) rise = Math.max(rise, lift(fieldLevel[b * fieldCols + a]) - depth(y0 + b * FIELD_STEP));
+  }
+  const margin = 44 + rise;
   const height = margin + depth(y0) + 40;
   const sx = x => side + (x - x0) * scale;
   const sy = y => margin + depth(y);
+  const canvas = element("canvas", "relief-ground");
+  Object.assign(canvas.style, { width: `${width}px`, height: `${height}px` });
   const root = svg("svg", { width, height, role: "img", "aria-label": t("mapAria"), class: "relief" });
   const defs = svg("defs", {}, root);
   // One gradient per height band: pale at the foot, the band's colour at the tip.
@@ -1350,9 +1396,18 @@ function renderMap(inRange) {
     svg("stop", { offset: "0%", "stop-color": SEQUENTIAL[1] }, gradient);
     svg("stop", { offset: "100%", "stop-color": spikeColor((b + 1) / BANDS) }, gradient);
   }
+  // Column colours by height share: bare ground, then the spike ramp; grey ones for the
+  // ground away from a selected city.
+  const rgbOf = share => rampColor(0.3 + 0.7 * share).fill.match(/\d+/g).map(Number);
+  const colours = Array.from({ length: 256 }, (_, q) => {
+    const [share, mix] = [q / 255, Math.min(1, (q / 255) * 5)];
+    return rgbOf(share).map((c, k) => GROUND[k] + (c - GROUND[k]) * mix);
+  });
+  const greys = colours.map((_, q) => [0, 0, 6].map(c => GROUND[1] - 50 * (q / 255) + c));
+  const pack = (rgb, light) => (255 << 24 | Math.min(255, rgb[2] * light) << 16 | Math.min(255, rgb[1] * light) << 8 | Math.min(255, rgb[0] * light)) >>> 0;
 
   // The view: zoom k around the map, then a pan; kept across redraws. The ground
-  // zooms fully, needle heights by k^¼ so the peaks stay in the frame.
+  // zooms fully, heights by k^¼ so the peaks stay in the frame.
   const view = mapView;
   const clampView = () => {
     view.k = Math.min(MAP_MAX_ZOOM, Math.max(1, view.k));
@@ -1363,53 +1418,97 @@ function renderMap(inRange) {
   const px = x => view.x + view.k * sx(x);
   const py = y => view.y + view.k * sy(y);
   const tall = value => lift(value) * view.k ** 0.25;
-  const foot = place => py(place.rowY); // where a needle stands
+  const foot = place => py(place.y); // where a city stands
   const world = svg("g", {}, root);
   const selected = state.commune && peaks.find(p => p.code === state.commune);
   const paris = shapes.find(s => s.code === "75");
   const parisCentre = paris && [paris.ring.reduce((a, p) => a + p[0], 0) / paris.ring.length, paris.ring.reduce((a, p) => a + p[1], 0) / paris.ring.length];
+  let image = null;
+
+  // Paints the columns in view straight into the canvas's pixels.
+  function paintGround() {
+    const dpr = window.devicePixelRatio || 1;
+    const [w, h] = [Math.round(width * dpr), Math.round(height * dpr)];
+    if (!image || image.width !== w || image.height !== h) {
+      Object.assign(canvas, { width: w, height: h });
+      image = new ImageData(w, h);
+    }
+    const pixels = new Uint32Array(image.data.buffer);
+    pixels.fill(0);
+    const k = view.k, grow = k ** 0.25;
+    // The finest cells at least 2.4 device pixels wide whose count stays within the budget.
+    const inView = Math.min(regionArea, (width / (scale * k)) * (height / (scale * k * MAP_TILT)));
+    const cell = CELL_SIZES.find(c => c * scale * k * dpr >= 2.4 && inView / (c * c) <= CELL_BUDGET) ?? CELL_SIZES.at(-1);
+    if (!groundRows.has(cell)) groundRows.set(cell, scanRows(shapes.map(s => s.ring), y0, Math.ceil((y1 - y0) / cell), cell));
+    const rows = groundRows.get(cell);
+    const cellWidth = cell * scale * k;
+    const rowAt = Y => (y1 - y0 - ((Y - view.y) / k - margin) / (scale * MAP_TILT)) / cell; // row whose south edge is at screen Y
+    const slab = 6 * k;
+    const jLo = Math.max(0, Math.floor(rowAt(height + tall(top) + 4)) - 1);
+    const jHi = Math.min(rows.length - 1, Math.ceil(rowAt(-slab)));
+    const iLo = Math.max(0, Math.floor(((-view.x) / k - side) / scale / cell));
+    const iHi = Math.min(Math.ceil((x1 - x0) / cell), Math.ceil(((width - view.x) / k - side) / scale / cell));
+    if (jHi < jLo || iHi < iLo) return;
+    // Heights in pixels for the cells in view (NaN outside the region), one row further
+    // south to know where the region's front edge is.
+    const cols = iHi - iLo + 1;
+    const heights = new Float32Array((jHi - jLo + 2) * cols).fill(NaN);
+    const shares = new Uint8Array(heights.length);
+    const near = selected && 2 * MAP_SIGMA;
+    for (let j = Math.max(0, jLo - 1); j <= jHi; j += 1) {
+      const yc = y0 + (j + 0.5) * cell;
+      for (const [west, east] of rows[j]) {
+        const from = Math.max(iLo, Math.ceil((west - x0) / cell - 0.5)), to = Math.min(iHi, Math.floor((east - x0) / cell - 0.5));
+        for (let i = from; i <= to; i += 1) {
+          const xc = x0 + (i + 0.5) * cell;
+          const spike = fieldAt(fieldLevel, xc, yc) * (0.35 + 0.65 * cellNoise(Math.floor((xc - x0) / SPIKE_KM), Math.floor((yc - y0) / SPIKE_KM), 1));
+          const at = (j - jLo + 1) * cols + i - iLo;
+          heights[at] = lift(spike) * grow + fieldAt(fieldGrain, xc, yc) * cellNoise(i, j, 2) * cellWidth;
+          shares[at] = Math.round(255 * Math.min(1, spike / top));
+        }
+      }
+    }
+    // From the front (south) to the back, each pixel column keeps the highest pixel painted
+    // so far: a cell only paints what rises above what stands in front of it.
+    const th = cellWidth * MAP_TILT; // a cell's depth on screen
+    const edges = Int32Array.from({ length: cols + 1 }, (_, n) => Math.max(0, Math.min(w, Math.round(px(x0 + (iLo + n) * cell) * dpr))));
+    const horizon = new Int32Array(w).fill(h);
+    const slabColour = pack(GROUND, 0.8);
+    for (let j = jLo; j <= jHi; j += 1) {
+      const ground = py(y0 + j * cell);
+      const yc = y0 + (j + 0.5) * cell;
+      for (let n = 0; n < cols; n += 1) {
+        const at = (j - jLo + 1) * cols + n;
+        const H = heights[at];
+        if (Number.isNaN(H) || edges[n + 1] <= edges[n]) continue;
+        const west = n > 0 && !Number.isNaN(heights[at - 1]) ? heights[at - 1] : H;
+        const shade = (0.95 + 0.07 * cellNoise(iLo + n, j, 3)) * (1 - 0.3 * Math.min(1, Math.max(0, (west - H) / cellWidth)));
+        const dim = near && Math.hypot(x0 + (iLo + n + 0.5) * cell - selected.x, yc - selected.y) > near;
+        const rgb = (dim ? greys : colours)[shares[at]];
+        const [topColour, frontColour] = [pack(rgb, shade), pack(rgb, 0.78)];
+        const yTop = Math.max(0, Math.round((ground - th - H) * dpr)), yMid = Math.round((ground - H) * dpr);
+        // At the region's front edge, the side of the slab the land stands on.
+        const yGround = Math.round(ground * dpr), yEnd = Number.isNaN(heights[at - cols]) ? Math.round((ground + slab) * dpr) : yGround;
+        for (let x = edges[n]; x < edges[n + 1]; x += 1) {
+          const end = Math.min(horizon[x], yEnd);
+          if (yTop >= end) continue;
+          for (let y = yTop; y < end; y += 1) pixels[y * w + x] = y < yMid ? topColour : y < yGround ? frontColour : slabColour;
+          horizon[x] = yTop;
+        }
+      }
+    }
+    canvas.getContext("2d").putImageData(image, 0, 0);
+  }
 
   function draw() {
     world.replaceChildren();
-    const path = ring => `M${ring.map(([x, y]) => `${px(x).toFixed(1)},${py(y).toFixed(1)}`).join("L")}Z`;
-    for (const { ring } of shapes) svg("path", { d: path(ring), transform: `translate(0,${7 * view.k})`, fill: "#d9dbe0" }, world);
-    for (const { ring } of shapes) svg("path", { d: path(ring), fill: "#f4f5f7", stroke: "#b4b9c2", "stroke-width": 1, "stroke-linejoin": "round" }, world);
-
+    paintGround();
     const widen = view.k ** 0.35;
-    const half = place => (0.9 + 1.2 * (place.value / top)) * widen * (place === selected ? 1.8 : 1);
     const needlePath = (x, base, h, w) => `M${(x - w).toFixed(1)},${base.toFixed(1)}L${x.toFixed(1)},${(base - h).toFixed(1)}L${(x + w).toFixed(1)},${base.toFixed(1)}Z`;
-    const drawNeedle = (place, base) => {
-      const x = px(place.x), h = tall(place.value);
-      if (h < 0.5 || x < -20 || x > width + 20) return;
-      const share = place.value / (top || 1);
-      const fill = selected && place !== selected ? "#d2d2d2" : `url(#spike-${Math.min(BANDS - 1, Math.floor(share * BANDS))})`;
-      svg("path", { d: needlePath(x, base, h, half(place)), fill, stroke: fill === "#d2d2d2" ? "none" : spikeColor(share), "stroke-width": 0.4 }, world);
-    };
-    // Ridgelines from the back (north) to the front; each one's ground hides the needles
-    // behind it, and its own needles rise out of it.
-    for (let r = runs.length - 1; r >= 0; r -= 1) {
-      const base = py(y0 + r * NEEDLE_ROW_KM);
-      if (base < -20 || base - tall(top) > height + 20) continue;
-      const needles = rows[r];
-      for (const [west, east] of runs[r]) {
-        const [xa, xb] = [px(west), px(east)];
-        if (xb < 0 || xa > width) continue;
-        const points = [[xa, base]];
-        for (const place of needles) {
-          if (place.x < west || place.x > east) continue;
-          const x = px(place.x), w = half(place);
-          points.push([x - w, base], [x, base - tall(place.value)], [x + w, base]);
-        }
-        points.push([xb, base]);
-        const line = points.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join("L");
-        svg("path", { d: `M${line}Z`, fill: "#f4f5f7", stroke: "#d3d6dc", "stroke-width": 0.6, "stroke-linejoin": "miter" }, world);
-      }
-      for (const place of needles) if (place !== selected) drawNeedle(place, base);
-    }
     if (selected) {
-      drawNeedle(selected, foot(selected));
-      const x = px(selected.x), base = foot(selected), h = tall(selected.value), w = half(selected);
-      svg("path", { d: needlePath(x, base, h, w), fill: "none", stroke: "#191919", "stroke-width": 1 }, world);
+      const x = px(selected.x), base = foot(selected), h = tall(selected.value), w = 2.6 * widen;
+      const share = selected.value / (top || 1);
+      svg("path", { d: needlePath(x, base, h, w), fill: `url(#spike-${Math.min(BANDS - 1, Math.floor(share * BANDS))})`, stroke: "#191919", "stroke-width": 1 }, world);
     }
 
     // Labels on the highest spikes in view, kept apart; the selected city alone if any.
@@ -1579,7 +1678,7 @@ function renderMap(inRange) {
     if (place) setFilters({ commune: place.code === state.commune ? "" : place.code, department: "" });
   });
   draw();
-  container.replaceChildren(root, controls, hint);
+  container.replaceChildren(canvas, root, controls, hint);
 }
 
 // ---------- state and wiring ----------
