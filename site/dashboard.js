@@ -832,7 +832,7 @@ const MIN_BUSES_PODIUM = 50;
 const PODIUM = 3;
 
 const PODIUM_WORST_COLOR = "#e0294a";
-const PODIUM_BEST_COLOR = "#6b6b6b";
+const PODIUM_BEST_COLOR = "#1f8a4c";
 const PODIUM_STEPS = [96, 68, 46]; // block heights of 1st, 2nd and 3rd: rank, not score
 
 // An abstract podium: 2nd, 1st, 3rd from left to right, each block as tall as its rank.
