@@ -1218,22 +1218,12 @@ const mapView = { k: 1, x: 0, y: 0 }; // the map's zoom and pan, kept across red
 // Spikes run from pale pink at the foot to the red of their height at the tip.
 const spikeColor = share => rampColor(0.3 + 0.7 * share).fill;
 
-// The ground under the spikes: the same numbers smoothed over a wider area, drawn as
-// ridgelines (one every TERRAIN_ROW samples, back to front), so Île-de-France reads as a
-// landscape whose hills are the busiest and most disrupted areas.
-const TERRAIN_STEP = 0.5; // km between samples
-const TERRAIN_SIGMA = 4; // km: how far the hills spread
-const TERRAIN_ROW = 3; // a ridgeline every 1.5 km, south to north
-const TERRAIN_SHARE = 0.32; // the highest hill, as a share of the highest spike
-let terrainMask = null; // which samples fall inside Île-de-France; borders never change
-const TERRAIN_PIECE = 6; // samples per coloured piece of a ridgeline
-
-// Ridgelines: grey on the plain, pink on the hills.
-function ridgeColor(rise) {
-  const share = Math.max(0, Math.min(1, rise)) ** 0.8;
-  const [low, high] = [[190, 195, 204], [232, 120, 140]];
-  return `rgb(${low.map((c, i) => Math.round(c + (high[i] - c) * share)).join(",")})`;
-}
+// The ground: Île-de-France drawn as ridgelines, one every NEEDLE_ROW_KM km from north to
+// south, each city a needle standing on the ridgeline nearest to it. Drawn back to
+// front, every line hides what stands behind it, so the needles make a field of spikes.
+const NEEDLE_ROW_KM = 1;
+const MASK_STEP = 0.5; // km between the samples that tell inside from outside
+let rowRuns = null; // per ridgeline, the stretches inside Île-de-France; borders never change
 
 function insideRings(rings, x, y) {
   let inside = false;
@@ -1247,75 +1237,28 @@ function insideRings(rings, x, y) {
   return inside;
 }
 
-// Separable Gaussian blur of an nx × ny grid, with zero outside it.
-function blurGrid(grid, nx, ny, sigmaCells) {
-  const radius = Math.ceil(3 * sigmaCells);
-  const kernel = Array.from({ length: 2 * radius + 1 }, (_, i) => Math.exp(-((i - radius) ** 2) / (2 * sigmaCells ** 2)));
-  const across = new Float64Array(nx * ny);
-  const out = new Float64Array(nx * ny);
-  for (let j = 0; j < ny; j += 1) {
-    for (let i = 0; i < nx; i += 1) {
-      let sum = 0;
-      for (let k = Math.max(-radius, -i); k <= Math.min(radius, nx - 1 - i); k += 1) sum += kernel[k + radius] * grid[j * nx + i + k];
-      across[j * nx + i] = sum;
+// For each ridgeline (index 0 = the southernmost), its [west, east] stretches in km.
+function ridgelineRuns(shapes, x0, y0, x1, y1) {
+  if (rowRuns) return rowRuns;
+  const rings = shapes.map(({ ring }) => ({
+    ring, box: [Math.min(...ring.map(p => p[0])), Math.max(...ring.map(p => p[0])), Math.min(...ring.map(p => p[1])), Math.max(...ring.map(p => p[1]))],
+  }));
+  rowRuns = [];
+  for (let y = y0; y <= y1; y += NEEDLE_ROW_KM) {
+    const runs = [];
+    let start = null;
+    for (let x = x0; x <= x1 + MASK_STEP; x += MASK_STEP) {
+      const inside = x <= x1 && insideRings(rings, x, y);
+      if (inside && start === null) start = x;
+      if (!inside && start !== null) {
+        runs.push([start, x - MASK_STEP]);
+        start = null;
+      }
     }
+    rowRuns.push(runs);
   }
-  for (let j = 0; j < ny; j += 1) {
-    for (let i = 0; i < nx; i += 1) {
-      let sum = 0;
-      for (let k = Math.max(-radius, -j); k <= Math.min(radius, ny - 1 - j); k += 1) sum += kernel[k + radius] * across[(j + k) * nx + i];
-      out[j * nx + i] = sum;
-    }
-  }
-  return out;
+  return rowRuns;
 }
-
-// The terrain's height (0 to 1) on a grid over Île-de-France: disruptions per 100 buses
-// smoothed over TERRAIN_SIGMA km, flattened where few buses run (the rate of a handful
-// of buses is noise); the disruption count when the page shows counts.
-function terrainHeights(places, shapes, x0, y0, x1, y1) {
-  const nx = Math.ceil((x1 - x0) / TERRAIN_STEP) + 1;
-  const ny = Math.ceil((y1 - y0) / TERRAIN_STEP) + 1;
-  if (!terrainMask) {
-    const rings = shapes.map(({ ring }) => ({
-      ring, box: [Math.min(...ring.map(p => p[0])), Math.max(...ring.map(p => p[0])), Math.min(...ring.map(p => p[1])), Math.max(...ring.map(p => p[1]))],
-    }));
-    terrainMask = new Uint8Array(nx * ny);
-    for (let j = 0; j < ny; j += 1) {
-      for (let i = 0; i < nx; i += 1) terrainMask[j * nx + i] = insideRings(rings, x0 + i * TERRAIN_STEP, y0 + j * TERRAIN_STEP) ? 1 : 0;
-    }
-  }
-  const disruptions = new Float64Array(nx * ny);
-  const busCounts = new Float64Array(nx * ny);
-  for (const place of places) {
-    const i = Math.round((place.x - x0) / TERRAIN_STEP), j = Math.round((place.y - y0) / TERRAIN_STEP);
-    if (i < 0 || i >= nx || j < 0 || j >= ny) continue;
-    disruptions[j * nx + i] += place.disruptions;
-    busCounts[j * nx + i] += place.buses;
-  }
-  const sigma = TERRAIN_SIGMA / TERRAIN_STEP;
-  const d = blurGrid(disruptions, nx, ny, sigma);
-  const b = blurGrid(busCounts, nx, ny, sigma);
-  const served = [...b].filter((value, k) => terrainMask[k] && value > 0).sort((p, q) => p - q);
-  const few = served.length ? served[Math.floor(served.length * 0.3)] : 1;
-  const height = new Float64Array(nx * ny);
-  for (let k = 0; k < nx * ny; k += 1) {
-    if (!terrainMask[k] || b[k] <= 0) continue;
-    height[k] = absolute() ? d[k] : ((100 * d[k]) / b[k]) * (b[k] / (b[k] + few));
-  }
-  const top = Math.max(...height);
-  if (top > 0) for (let k = 0; k < nx * ny; k += 1) height[k] /= top;
-  // Bilinear height at any point, in the grid's 0-to-1 units.
-  const at = (x, y) => {
-    const fx = Math.min(nx - 1.001, Math.max(0, (x - x0) / TERRAIN_STEP));
-    const fy = Math.min(ny - 1.001, Math.max(0, (y - y0) / TERRAIN_STEP));
-    const i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j;
-    const h = (ii, jj) => height[jj * nx + ii];
-    return (1 - v) * ((1 - u) * h(i, j) + u * h(i + 1, j)) + v * ((1 - u) * h(i, j + 1) + u * h(i + 1, j + 1));
-  };
-  return { nx, ny, height, inside: terrainMask, at };
-}
-
 const toKm = ([lon, lat]) => [(lon - MAP_ORIGIN[0]) * MAP_KM[0], (lat - MAP_ORIGIN[1]) * MAP_KM[1]];
 
 function renderMap(inRange) {
@@ -1364,9 +1307,9 @@ function renderMap(inRange) {
     }
     place.value = absolute() ? place.disruptions : (100 * disruptions) / busCount;
   }
-  // Only cities with disruptions of their own stand on the map; the others still count
-  // as neighbours above, so a lone peak among quiet cities is not inflated.
-  const peaks = places.filter(place => place.disruptions > 0);
+  // Every city served by bus stands as a needle, as tall as the rate around it; with
+  // counts, only the cities with disruptions of their own.
+  const peaks = places.filter(place => place.value > 0);
   if (!peaks.length) {
     document.getElementById("map-note").textContent = "";
     return emptyState(container, t("noBuses"));
@@ -1379,26 +1322,28 @@ function renderMap(inRange) {
   const all = shapes.flatMap(s => s.ring);
   const x0 = Math.min(...all.map(p => p[0])), x1 = Math.max(...all.map(p => p[0]));
   const y0 = Math.min(...all.map(p => p[1])), y1 = Math.max(...all.map(p => p[1]));
+  const runs = ridgelineRuns(shapes, x0, y0, x1, y1);
+  // Each city stands on its nearest ridgeline.
+  const rows = runs.map(() => []);
+  for (const place of peaks) {
+    place.row = Math.max(0, Math.min(runs.length - 1, Math.round((place.y - y0) / NEEDLE_ROW_KM)));
+    place.rowY = y0 + place.row * NEEDLE_ROW_KM;
+    rows[place.row].push(place);
+  }
+  for (const row of rows) row.sort((a, b) => a.x - b.x);
   const width = container.clientWidth;
   const side = 24;
   const scale = (width - 2 * side) / (x1 - x0);
   const peakHeight = Math.min(260, width * 0.26);
   const lift = value => (top > 0 ? (value / top) * peakHeight : 0);
   const depth = y => (y1 - y) * scale * MAP_TILT;
-  const terrain = terrainHeights(places, shapes, x0, y0, x1, y1);
-  const hill = share => share * peakHeight * TERRAIN_SHARE;
-  for (const place of peaks) place.ground = hill(terrain.at(place.x, place.y));
-  let terrainRise = 0;
-  for (let j = 0; j < terrain.ny; j += 1) {
-    for (let i = 0; i < terrain.nx; i += 1) terrainRise = Math.max(terrainRise, hill(terrain.height[j * terrain.nx + i]) - depth(y0 + j * TERRAIN_STEP));
-  }
-  const margin = 44 + Math.max(0, terrainRise, ...peaks.map(p => p.ground + lift(p.value) - depth(p.y)));
+  const margin = 44 + Math.max(0, ...peaks.map(p => lift(p.value) - depth(p.rowY)));
   const height = margin + depth(y0) + 40;
   const sx = x => side + (x - x0) * scale;
   const sy = y => margin + depth(y);
   const root = svg("svg", { width, height, role: "img", "aria-label": t("mapAria"), class: "relief" });
   const defs = svg("defs", {}, root);
-  // One gradient per height band: dark at the foot, the band's colour at the tip.
+  // One gradient per height band: pale at the foot, the band's colour at the tip.
   const BANDS = 10;
   for (let b = 0; b < BANDS; b += 1) {
     const gradient = svg("linearGradient", { id: `spike-${b}`, x1: 0, y1: 1, x2: 0, y2: 0 }, defs);
@@ -1407,7 +1352,7 @@ function renderMap(inRange) {
   }
 
   // The view: zoom k around the map, then a pan; kept across redraws. The ground
-  // zooms fully, spike heights by k^¼ so the peaks stay in the frame.
+  // zooms fully, needle heights by k^¼ so the peaks stay in the frame.
   const view = mapView;
   const clampView = () => {
     view.k = Math.min(MAP_MAX_ZOOM, Math.max(1, view.k));
@@ -1418,13 +1363,9 @@ function renderMap(inRange) {
   const px = x => view.x + view.k * sx(x);
   const py = y => view.y + view.k * sy(y);
   const tall = value => lift(value) * view.k ** 0.25;
-  const raise = px => px * view.k ** 0.25; // terrain heights grow with the zoom like the spikes
-  const foot = place => py(place.y) - raise(place.ground); // where a spike stands on the hills
+  const foot = place => py(place.rowY); // where a needle stands
   const world = svg("g", {}, root);
   const selected = state.commune && peaks.find(p => p.code === state.commune);
-  // Spikes back to front so the nearer ones stand in front; a selected city's alone
-  // keeps its colour and is drawn last.
-  const spikes = [...peaks].sort((a, b) => (a === selected) - (b === selected) || b.y - a.y);
   const paris = shapes.find(s => s.code === "75");
   const parisCentre = paris && [paris.ring.reduce((a, p) => a + p[0], 0) / paris.ring.length, paris.ring.reduce((a, p) => a + p[1], 0) / paris.ring.length];
 
@@ -1432,64 +1373,43 @@ function renderMap(inRange) {
     world.replaceChildren();
     const path = ring => `M${ring.map(([x, y]) => `${px(x).toFixed(1)},${py(y).toFixed(1)}`).join("L")}Z`;
     for (const { ring } of shapes) svg("path", { d: path(ring), transform: `translate(0,${7 * view.k})`, fill: "#d9dbe0" }, world);
-    for (const { ring } of shapes) svg("path", { d: path(ring), fill: "#f4f5f7" }, world);
+    for (const { ring } of shapes) svg("path", { d: path(ring), fill: "#f4f5f7", stroke: "#b4b9c2", "stroke-width": 1, "stroke-linejoin": "round" }, world);
 
     const widen = view.k ** 0.35;
-    // Ridgelines from the back (north) to the front, each hiding what stands behind it;
-    // a spike is drawn just before the first ridgeline in front of it.
-    const { nx, ny, height: heights, inside } = terrain;
-    let next = 0;
-    const spikesBehind = y => {
-      while (next < spikes.length && spikes[next] !== selected && spikes[next].y >= y) drawSpike(spikes[next++]);
-    };
-    const rowEvery = Math.max(1, Math.round(TERRAIN_ROW / Math.sqrt(view.k))); // closer rows when zoomed in
-    for (let j = ny - 1; j >= 0; j -= rowEvery) {
-      const y = y0 + j * TERRAIN_STEP;
-      spikesBehind(y);
-      const base = py(y);
-      if (base < -40 || base - raise(peakHeight * TERRAIN_SHARE) > height + 40) continue;
-      for (let i = 0; i < nx; i += 1) {
-        if (!inside[j * nx + i]) continue;
-        const run = [];
-        for (; i < nx && inside[j * nx + i]; i += 1) {
-          run.push([px(x0 + i * TERRAIN_STEP), base - raise(hill(heights[j * nx + i]))]);
-        }
-        if (run.length < 2 || run[run.length - 1][0] < 0 || run[0][0] > width) continue;
-        const line = run.map(([x, yy]) => `${x.toFixed(1)},${yy.toFixed(1)}`).join("L");
-        svg("path", { d: `M${line}L${run[run.length - 1][0].toFixed(1)},${base.toFixed(1)}L${run[0][0].toFixed(1)},${base.toFixed(1)}Z`, fill: "#f4f5f7" }, world);
-        // The ridgeline in short pieces, each turning from grey to pink as it climbs.
-        for (let a = 0; a < run.length - 1; a += TERRAIN_PIECE) {
-          const piece = run.slice(a, a + TERRAIN_PIECE + 1);
-          const rise = (base - Math.min(...piece.map(([, yy]) => yy))) / raise(peakHeight * TERRAIN_SHARE);
-          svg("path", {
-            d: `M${piece.map(([x, yy]) => `${x.toFixed(1)},${yy.toFixed(1)}`).join("L")}`,
-            fill: "none", stroke: ridgeColor(rise), "stroke-width": 0.8 + 0.6 * rise, "stroke-linejoin": "round",
-          }, world);
-        }
-      }
-    }
-    while (next < spikes.length) drawSpike(spikes[next++]);
-
-    // Département borders, draped over the hills.
-    for (const { ring } of shapes) {
-      const d = `M${ring.map(([x, y]) => `${px(x).toFixed(1)},${(py(y) - raise(hill(terrain.at(x, y)))).toFixed(1)}`).join("L")}Z`;
-      svg("path", { d, fill: "none", stroke: "#9aa0ab", "stroke-width": 1, "stroke-linejoin": "round", opacity: 0.8 }, world);
-    }
-    if (selected) drawSpike(selected);
-
-    function drawSpike(place) {
-      const x = px(place.x), y = foot(place), h = tall(place.value);
-      if (x < -20 || x > width + 20 || y < -20 || y - h > height + 20) return;
+    const half = place => (0.9 + 1.2 * (place.value / top)) * widen * (place === selected ? 1.8 : 1);
+    const needlePath = (x, base, h, w) => `M${(x - w).toFixed(1)},${base.toFixed(1)}L${x.toFixed(1)},${(base - h).toFixed(1)}L${(x + w).toFixed(1)},${base.toFixed(1)}Z`;
+    const drawNeedle = (place, base) => {
+      const x = px(place.x), h = tall(place.value);
+      if (h < 0.5 || x < -20 || x > width + 20) return;
       const share = place.value / (top || 1);
-      const dimmed = selected && place !== selected;
-      if (h < 2) {
-        svg("circle", { cx: x, cy: y, r: 1.1 * widen, fill: dimmed ? "#dcdcdc" : "#e8a6b1" }, world);
-        return;
+      const fill = selected && place !== selected ? "#d2d2d2" : `url(#spike-${Math.min(BANDS - 1, Math.floor(share * BANDS))})`;
+      svg("path", { d: needlePath(x, base, h, half(place)), fill, stroke: fill === "#d2d2d2" ? "none" : spikeColor(share), "stroke-width": 0.4 }, world);
+    };
+    // Ridgelines from the back (north) to the front; each one's ground hides the needles
+    // behind it, and its own needles rise out of it.
+    for (let r = runs.length - 1; r >= 0; r -= 1) {
+      const base = py(y0 + r * NEEDLE_ROW_KM);
+      if (base < -20 || base - tall(top) > height + 20) continue;
+      const needles = rows[r];
+      for (const [west, east] of runs[r]) {
+        const [xa, xb] = [px(west), px(east)];
+        if (xb < 0 || xa > width) continue;
+        const points = [[xa, base]];
+        for (const place of needles) {
+          if (place.x < west || place.x > east) continue;
+          const x = px(place.x), w = half(place);
+          points.push([x - w, base], [x, base - tall(place.value)], [x + w, base]);
+        }
+        points.push([xb, base]);
+        const line = points.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join("L");
+        svg("path", { d: `M${line}Z`, fill: "#f4f5f7", stroke: "#d3d6dc", "stroke-width": 0.6, "stroke-linejoin": "miter" }, world);
       }
-      const half = (1.6 + 1.4 * share) * widen * (place === selected ? 1.6 : 1);
-      const d = `M${(x - half).toFixed(1)},${y.toFixed(1)}L${x.toFixed(1)},${(y - h).toFixed(1)}L${(x + half).toFixed(1)},${y.toFixed(1)}Z`;
-      svg("path", dimmed ? { d, fill: "#c9c9c9", "fill-opacity": 0.7 }
-        : { d, fill: `url(#spike-${Math.min(BANDS - 1, Math.floor(share * BANDS))})` }, world);
+      for (const place of needles) if (place !== selected) drawNeedle(place, base);
+    }
+    if (selected) {
+      drawNeedle(selected, foot(selected));
+      const x = px(selected.x), base = foot(selected), h = tall(selected.value), w = half(selected);
+      svg("path", { d: needlePath(x, base, h, w), fill: "none", stroke: "#191919", "stroke-width": 1 }, world);
     }
 
     // Labels on the highest spikes in view, kept apart; the selected city alone if any.

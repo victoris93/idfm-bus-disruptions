@@ -51,9 +51,9 @@ const STRINGS = {
     axisCancelCount: v => `Cancelled departures${v.where ? `, ${v.where}` : ""}`,
     distanceCountAxis: "Disruptions (log scale)",
     mapCountNote: v =>
-      `Each spike is a city, as tall as the number of disruptions on the lines serving it. The ground's hills are the same count smoothed over about 4 km. The highest spike reaches ${v.peak}. ` +
+      `Each needle is a city, as tall as the number of disruptions on the lines serving it, standing on the nearest of the ridgelines drawn every kilometre. The highest reaches ${v.peak}. ` +
       `Cities with no disruption are left out. Period and company filters apply. Zoom with Ctrl or ⌘ + scroll, a pinch, a double-click or the buttons, and drag to move. ` +
-      `Click a spike, or pick a city above, to highlight it and filter the page; click it again to clear.`,
+      `Click a needle, or pick a city above, to highlight it and filter the page; click it again to clear.`,
     mapOwnCount: "disruptions in the city",
     listTitle: "The disruptions",
     searchPlaceholder: "Search a line, a word…",
@@ -137,8 +137,8 @@ const STRINGS = {
     severityColumn: "Severity per 100 buses",
     mapTitle: "Disruptions per 100 buses, across Île-de-France",
     mapNote: v =>
-      `Each spike is a city, as tall as the disruptions per 100 buses on the lines serving it and its neighbours (within about 2 km); cities with no disruption of their own are left out. ` +
-      `The ground's hills are the same rate smoothed over about 4 km, pink where it is high. The highest spike reaches ${v.peak}. Period and company filters apply. Zoom with Ctrl or ⌘ + scroll, a pinch, a double-click or the buttons, and drag to move. Click a spike, or pick a city above, to highlight it and filter the page; click it again to clear.`,
+      `Each needle is a city served by bus, as tall as the disruptions per 100 buses on the lines serving it and its neighbours (within about 2 km), standing on the nearest of the ridgelines drawn every kilometre. ` +
+      `The highest reaches ${v.peak}. Period and company filters apply. Zoom with Ctrl or ⌘ + scroll, a pinch, a double-click or the buttons, and drag to move. Click a needle, or pick a city above, to highlight it and filter the page; click it again to clear.`,
     mapAria: "Relief map of disruptions per 100 buses across Île-de-France",
     mapTip: v => `${v.disruptions} disruptions, ${v.buses} buses in service`,
     mapOwnRate: "per 100 buses in the city",
@@ -210,9 +210,9 @@ const STRINGS = {
     axisCancelCount: v => `Départs supprimés${v.where ? `, ${v.where}` : ""}`,
     distanceCountAxis: "Perturbations (échelle log)",
     mapCountNote: v =>
-      `Chaque pic est une commune, aussi haut que le nombre de perturbations sur les lignes qui la desservent. Les collines du sol sont le même nombre lissé sur 4 km environ. Le pic le plus haut atteint ${v.peak}. ` +
+      `Chaque aiguille est une commune, aussi haute que le nombre de perturbations sur les lignes qui la desservent, posée sur la plus proche des lignes de relief tracées tous les kilomètres. La plus haute atteint ${v.peak}. ` +
       `Les communes sans perturbation sont omises. Les filtres de période et de groupe s'appliquent. Zoomez avec Ctrl ou ⌘ + molette, en pinçant, d'un double-clic ou avec les boutons, et faites glisser pour vous déplacer. ` +
-      `Cliquez sur un pic, ou choisissez une commune plus haut, pour la mettre en évidence et filtrer la page ; cliquez à nouveau pour annuler.`,
+      `Cliquez sur une aiguille, ou choisissez une commune plus haut, pour la mettre en évidence et filtrer la page ; cliquez à nouveau pour annuler.`,
     mapOwnCount: "perturbations dans la commune",
     listTitle: "Les perturbations",
     searchPlaceholder: "Chercher une ligne, un mot…",
@@ -296,8 +296,8 @@ const STRINGS = {
     severityColumn: "Gravité pour 100 bus",
     mapTitle: "Perturbations pour 100 bus, sur toute l'Île-de-France",
     mapNote: v =>
-      `Chaque pic est une commune, aussi haut que le nombre de perturbations pour 100 bus sur les lignes qui la desservent, elle et ses voisines (à 2 km environ) ; les communes sans perturbation propre sont omises. ` +
-      `Les collines du sol sont le même taux lissé sur 4 km environ, en rose là où il est élevé. Le pic le plus haut atteint ${v.peak}. Les filtres de période et de groupe s'appliquent. Zoomez avec Ctrl ou ⌘ + molette, en pinçant, d'un double-clic ou avec les boutons, et faites glisser pour vous déplacer. Cliquez sur un pic, ou choisissez une commune plus haut, pour la mettre en évidence et filtrer la page ; cliquez à nouveau pour annuler.`,
+      `Chaque aiguille est une commune desservie par le bus, aussi haute que le nombre de perturbations pour 100 bus sur les lignes qui la desservent, elle et ses voisines (à 2 km environ), posée sur la plus proche des lignes de relief tracées tous les kilomètres. ` +
+      `La plus haute atteint ${v.peak}. Les filtres de période et de groupe s'appliquent. Zoomez avec Ctrl ou ⌘ + molette, en pinçant, d'un double-clic ou avec les boutons, et faites glisser pour vous déplacer. Cliquez sur une aiguille, ou choisissez une commune plus haut, pour la mettre en évidence et filtrer la page ; cliquez à nouveau pour annuler.`,
     mapAria: "Carte en relief des perturbations pour 100 bus en Île-de-France",
     mapTip: v => `${v.disruptions} perturbations, ${v.buses} bus en service`,
     mapOwnRate: "pour 100 bus dans la commune",
