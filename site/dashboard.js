@@ -999,7 +999,8 @@ function renderList(slice) {
 }
 
 // Relief map: Île-de-France tilted away from the reader, one spike per city, as tall as
-// the disruptions per 100 buses around it. Borders: site/idf_departements.json.
+// the disruptions per 100 buses around it. Borders: site/idf_arrondissements.json, the
+// arrondissements from IGN's ADMIN EXPRESS (france-geojson), Paris's from geo.api.gouv.fr.
 // ---------- disruptions per 100 buses against distance from Paris 1er ----------
 
 // One colour per reason; "Not stated" is grey. Checked for colour-blind separation
@@ -1212,7 +1213,7 @@ const MAP_TILT = 0.55; // 1 would be the ground seen from straight above
 const MAP_PEAKS_LABELLED = 6;
 const MAP_ORIGIN = [2.5, 48.7]; // lon, lat
 const MAP_KM = [111.32 * Math.cos((48.7 * Math.PI) / 180), 110.57]; // km per degree
-let borders = null; // loaded once, with the data
+let borders = null; // arrondissement code → outline, loaded once with the data
 const MAP_MAX_ZOOM = 12;
 const mapView = { k: 1, x: 0, y: 0 }; // the map's zoom and pan, kept across redraws
 
@@ -1226,33 +1227,42 @@ const spikeColor = share => rampColor(0.3 + 0.7 * share).fill;
 const CELL_SIZES = [0.05, 0.1, 0.2, 0.4, 0.8, 1.6]; // km; the finest that the screen and the budget allow
 const CELL_BUDGET = 320000; // columns drawn at most
 const FIELD_STEP = 0.5; // km between the points where the disruptions around are computed
-const SPIKE_KM = 0.4; // width of a spike on the ground, whatever the zoom
+const SPIKE_KM = 0.4; // spacing of the spikes' tips on the ground, whatever the zoom
+const GRAIN_KM = 0.2; // spacing of the grain's bumps
+const LIGHT = [-0.6, -0.3, 0.74]; // towards the sun: west, a little south (the viewer's side), and up
 const GROUND = [233, 231, 240]; // the top of bare ground, a pale lavender grey
-const groundRows = new Map(); // cell size → per row of cells, the [west, east] stretches inside Île-de-France
+const groundRows = new Map(); // cell size → per row of cells, the [west, east, area] stretches inside Île-de-France
 
 // For rows of cells `cell` km high from y0 northwards, the stretches of each row's centre
-// line inside the départements.
+// line inside each area (the index of its ring).
 function scanRows(rings, y0, rowCount, cell) {
   const rows = [];
+  const spans = rings.map(ring => [Math.min(...ring.map(p => p[1])), Math.max(...ring.map(p => p[1]))]);
   for (let j = 0; j < rowCount; j += 1) {
     const y = y0 + (j + 0.5) * cell;
     const runs = [];
-    for (const ring of rings) {
+    rings.forEach((ring, area) => {
+      if (y < spans[area][0] || y > spans[area][1]) return;
       const xs = [];
       for (let i = 0, k = ring.length - 1; i < ring.length; k = i, i += 1) {
         const [xi, yi] = ring[i], [xk, yk] = ring[k];
         if ((yi > y) !== (yk > y)) xs.push(xi + ((y - yi) * (xk - xi)) / (yk - yi));
       }
       xs.sort((a, b) => a - b);
-      for (let i = 0; i + 1 < xs.length; i += 2) runs.push([xs[i], xs[i + 1]]);
-    }
-    // Neighbouring départements' borders do not quite meet: close the slivers between them.
+      for (let i = 0; i + 1 < xs.length; i += 2) runs.push([xs[i], xs[i + 1], area]);
+    });
+    // Neighbouring areas' borders do not quite meet: close the slivers between them.
     runs.sort((a, b) => a[0] - b[0]);
     const merged = [];
     for (const run of runs) {
       const last = merged.at(-1);
-      if (last && run[0] - last[1] < 0.5) last[1] = Math.max(last[1], run[1]);
-      else merged.push([...run]);
+      const gap = last ? run[0] - last[1] : Infinity;
+      if (gap < 0.5 && last[2] === run[2]) {
+        last[1] = Math.max(last[1], run[1]);
+        continue;
+      }
+      if (gap > 0 && gap < 0.5) last[1] = run[0] = (last[1] + run[0]) / 2;
+      merged.push([...run]);
     }
     rows.push(merged);
   }
@@ -1264,6 +1274,16 @@ function cellNoise(i, j, salt) {
   let h = Math.imul(i, 374761393) + Math.imul(j, 668265263) + Math.imul(salt, 1013904223);
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+// Random values at the points of a lattice `step` km apart, and in between smooth slopes
+// joining them: rounded tips rather than flat-topped blocks. (x, y) in km.
+function latticeNoise(x, y, step, salt) {
+  const [fx, fy] = [x / step - 0.5, y / step - 0.5];
+  const [i, j] = [Math.floor(fx), Math.floor(fy)];
+  const [u, v] = [(fx - i) ** 2 * (3 - 2 * (fx - i)), (fy - j) ** 2 * (3 - 2 * (fy - j))];
+  return (cellNoise(i, j, salt) * (1 - u) + cellNoise(i + 1, j, salt) * u) * (1 - v)
+    + (cellNoise(i, j + 1, salt) * (1 - u) + cellNoise(i + 1, j + 1, salt) * u) * v;
 }
 
 const toKm = ([lon, lat]) => [(lon - MAP_ORIGIN[0]) * MAP_KM[0], (lat - MAP_ORIGIN[1]) * MAP_KM[1]];
@@ -1340,6 +1360,8 @@ function renderMap(inRange) {
 
   // Projection: km east and north, the north tilted away.
   const shapes = Object.entries(borders).map(([code, ring]) => ({ code, ring: ring.map(toKm) }));
+  // Per area, counted from 1 as in paintGround's `areas`: its département.
+  const departmentOf = [null, ...shapes.map(s => s.code.slice(0, 2))];
   const all = shapes.flatMap(s => s.ring);
   const x0 = Math.min(...all.map(p => p[0])), x1 = Math.max(...all.map(p => p[0]));
   const y0 = Math.min(...all.map(p => p[1])), y1 = Math.max(...all.map(p => p[1]));
@@ -1374,7 +1396,7 @@ function renderMap(inRange) {
   const width = container.clientWidth;
   const side = 24;
   const scale = (width - 2 * side) / (x1 - x0);
-  const peakHeight = Math.min(260, width * 0.26);
+  const peakHeight = Math.min(170, width * 0.17);
   const lift = value => (top > 0 ? (value / top) * peakHeight : 0);
   const depth = y => (y1 - y) * scale * MAP_TILT;
   let rise = 0; // how far the highest ground stands above the map's back edge
@@ -1421,8 +1443,8 @@ function renderMap(inRange) {
   const foot = place => py(place.y); // where a city stands
   const world = svg("g", {}, root);
   const selected = state.commune && peaks.find(p => p.code === state.commune);
-  const paris = shapes.find(s => s.code === "75");
-  const parisCentre = paris && [paris.ring.reduce((a, p) => a + p[0], 0) / paris.ring.length, paris.ring.reduce((a, p) => a + p[1], 0) / paris.ring.length];
+  const paris = shapes.filter(s => s.code.startsWith("75")).flatMap(s => s.ring);
+  const parisCentre = paris.length && [paris.reduce((a, p) => a + p[0], 0) / paris.length, paris.reduce((a, p) => a + p[1], 0) / paris.length];
   let image = null;
 
   // Paints the columns in view straight into the canvas's pixels.
@@ -1442,6 +1464,7 @@ function renderMap(inRange) {
     if (!groundRows.has(cell)) groundRows.set(cell, scanRows(shapes.map(s => s.ring), y0, Math.ceil((y1 - y0) / cell), cell));
     const rows = groundRows.get(cell);
     const cellWidth = cell * scale * k;
+    const grainHeight = 0.5 * GRAIN_KM * scale * k;
     const rowAt = Y => (y1 - y0 - ((Y - view.y) / k - margin) / (scale * MAP_TILT)) / cell; // row whose south edge is at screen Y
     const slab = 6 * k;
     const jLo = Math.max(0, Math.floor(rowAt(height + tall(top) + 4)) - 1);
@@ -1454,17 +1477,19 @@ function renderMap(inRange) {
     const cols = iHi - iLo + 1;
     const heights = new Float32Array((jHi - jLo + 2) * cols).fill(NaN);
     const shares = new Uint8Array(heights.length);
+    const areas = new Uint8Array(heights.length); // the area's index + 1, 0 outside
     const near = selected && 2 * MAP_SIGMA;
     for (let j = Math.max(0, jLo - 1); j <= jHi; j += 1) {
       const yc = y0 + (j + 0.5) * cell;
-      for (const [west, east] of rows[j]) {
+      for (const [west, east, area] of rows[j]) {
         const from = Math.max(iLo, Math.ceil((west - x0) / cell - 0.5)), to = Math.min(iHi, Math.floor((east - x0) / cell - 0.5));
         for (let i = from; i <= to; i += 1) {
           const xc = x0 + (i + 0.5) * cell;
-          const spike = fieldAt(fieldLevel, xc, yc) * (0.35 + 0.65 * cellNoise(Math.floor((xc - x0) / SPIKE_KM), Math.floor((yc - y0) / SPIKE_KM), 1));
+          const spike = fieldAt(fieldLevel, xc, yc) * (0.35 + 0.65 * latticeNoise(xc - x0, yc - y0, SPIKE_KM, 1));
           const at = (j - jLo + 1) * cols + i - iLo;
-          heights[at] = lift(spike) * grow + fieldAt(fieldGrain, xc, yc) * cellNoise(i, j, 2) * cellWidth;
+          heights[at] = lift(spike) * grow + fieldAt(fieldGrain, xc, yc) * latticeNoise(xc - x0, yc - y0, GRAIN_KM, 2) * grainHeight;
           shares[at] = Math.round(255 * Math.min(1, spike / top));
+          areas[at] = area + 1;
         }
       }
     }
@@ -1474,25 +1499,40 @@ function renderMap(inRange) {
     const edges = Int32Array.from({ length: cols + 1 }, (_, n) => Math.max(0, Math.min(w, Math.round(px(x0 + (iLo + n) * cell) * dpr))));
     const horizon = new Int32Array(w).fill(h);
     const slabColour = pack(GROUND, 0.8);
+    const lightLength = Math.hypot(...LIGHT);
+    const heightAt = (at, fallback) => (Number.isNaN(heights[at]) ? fallback : heights[at]);
+    // How dark the border between areas a and b is drawn: 1 for none, darkest between
+    // départements.
+    const borderShade = (a, b) => (a === 0 || b === 0 || a === b ? 1 : departmentOf[a] !== departmentOf[b] ? 0.55 : 0.78);
     for (let j = jLo; j <= jHi; j += 1) {
       const ground = py(y0 + j * cell);
       const yc = y0 + (j + 0.5) * cell;
+      const last = j === jHi;
       for (let n = 0; n < cols; n += 1) {
         const at = (j - jLo + 1) * cols + n;
         const H = heights[at];
         if (Number.isNaN(H) || edges[n + 1] <= edges[n]) continue;
-        const west = n > 0 && !Number.isNaN(heights[at - 1]) ? heights[at - 1] : H;
-        const shade = (0.95 + 0.07 * cellNoise(iLo + n, j, 3)) * (1 - 0.3 * Math.min(1, Math.max(0, (west - H) / cellWidth)));
+        // Lit by the slope under the column: ground facing the sun is brighter.
+        const east = (n < cols - 1 ? heightAt(at + 1, H) : H) - (n > 0 ? heightAt(at - 1, H) : H);
+        const north = (last ? H : heightAt(at + cols, H)) - heightAt(at - cols, H);
+        const [nx, ny] = [-east / (2 * cellWidth), -north / (2 * cellWidth)];
+        const facing = (nx * LIGHT[0] + ny * LIGHT[1] + LIGHT[2]) / (Math.hypot(nx, ny, 1) * lightLength);
+        const shade = 0.72 + 0.36 * Math.max(0, facing);
         const dim = near && Math.hypot(x0 + (iLo + n + 0.5) * cell - selected.x, yc - selected.y) > near;
         const rgb = (dim ? greys : colours)[shares[at]];
-        const [topColour, frontColour] = [pack(rgb, shade), pack(rgb, 0.78)];
-        const yTop = Math.max(0, Math.round((ground - th - H) * dpr)), yMid = Math.round((ground - H) * dpr);
+        const colour = pack(rgb, shade);
+        // A border with the area to the west or south darkens the cell's top, at least 2 px
+        // thick, but not the steep side below it.
+        const border = Math.min(n > 0 ? borderShade(areas[at], areas[at - 1]) : 1, borderShade(areas[at], areas[at - cols]));
+        const borderColour = pack(rgb, shade * border);
+        const yTop = Math.max(0, Math.round((ground - th - H) * dpr));
+        const yBorder = border < 1 ? Math.max(Math.round((ground - H) * dpr), yTop + Math.round(2 * dpr)) : yTop;
         // At the region's front edge, the side of the slab the land stands on.
         const yGround = Math.round(ground * dpr), yEnd = Number.isNaN(heights[at - cols]) ? Math.round((ground + slab) * dpr) : yGround;
         for (let x = edges[n]; x < edges[n + 1]; x += 1) {
           const end = Math.min(horizon[x], yEnd);
           if (yTop >= end) continue;
-          for (let y = yTop; y < end; y += 1) pixels[y * w + x] = y < yMid ? topColour : y < yGround ? frontColour : slabColour;
+          for (let y = yTop; y < end; y += 1) pixels[y * w + x] = y < yBorder ? borderColour : y < yGround ? colour : slabColour;
           horizon[x] = yTop;
         }
       }
@@ -1972,7 +2012,7 @@ function init() {
   });
 }
 
-fetch("idf_departements.json")
+fetch("idf_arrondissements.json")
   .then(response => (response.ok ? response.json() : null))
   .then(payload => {
     borders = payload;
