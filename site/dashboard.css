@@ -543,8 +543,6 @@ html[lang="fr"] .card::after { content: "Source : Île-de-France Mobilités (PRI
 .reason-legend button[aria-pressed="true"] { border-color: #191919; color: #191919; }
 .reason-legend.isolating button[aria-pressed="false"] { opacity: 0.45; }
 .reason-legend i { border-radius: 50%; }
-.distance-rho { font-size: 15px; font-weight: 700; fill: #191919; }
-.distance-rho-foot { font-size: 11px; fill: #666; }
 
 /* Phones: the language switch goes above the title, which gets the full width. */
 @media (max-width: 600px) {

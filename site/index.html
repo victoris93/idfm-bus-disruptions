@@ -235,23 +235,25 @@
       <h2 data-i18n="methodTitle">How it is computed</h2>
       <div class="method-text" lang="en">
         <ul>
-          <li><strong>Source.</strong> <a href="https://prim.iledefrance-mobilites.fr/en/apis/idfm-disruptions_bulk">PRIM's live disruption feed</a>, saved every 30 minutes (since Dec 7th 2026).</li>
-          <li><strong>Disruption.</strong> A message with severity <em>bloquante</em> or <em>perturbée</em> on a bus line or one of its stops.</li>
-          <li><strong>Type and reason.</strong> Keyword rules on the message text, not a field PRIM fills in.</li>
-          <li><strong>Distance from Paris.</strong> From the centre of each city to the centre of Paris 1er. A city's main reason is its most frequent one.</li>
-          <li><strong>Cancelled departures.</strong> The departure times a cancellation message lists (“Départs de Gare d'Argenteuil : 06h57, 07h21…”), counted on each day the message is in effect; times bounding a period (“de 9h30 à 12h30”) are left out. Departures cancelled without a message are not seen. The share cancelled divides them by the departures the timetables schedule on <span class="reference-day"></span>, times the days in the period; weekends and holidays schedule fewer, so over them the share is a little low.</li>
-          <li><strong>Best and worst rankings.</strong> A severity score: disruptions per 100 buses, types weighted by inconvenience caused (subjective). A line interrupted counts 3, cancelled departures 2 (the bus does not come at all), a deviation or delays counts as 1 (the bus still comes), a timetable change or other message 0.5. Only operating companies with at least 50 buses in service are ranked; equal scores go to the one with more buses.</li>
+          <li><strong>Source.</strong> <a href="https://prim.iledefrance-mobilites.fr/en/apis/idfm-disruptions_bulk">PRIM's live disruption feed</a>, saved every 30 minutes since 7 Dec 2026; last snapshot <span class="last-snapshot"></span>. Short incidents between snapshots can be missed.</li>
+          <li><strong>Disruption.</strong> A <em>bloquante</em> or <em>perturbée</em> message on a bus line or stop; duplicates count once. Road works are left out.</li>
+          <li><strong>Buses.</strong> Peak number of bus trips in progress on <span class="reference-day"></span> (GTFS); every “per 100 buses” divides by it. A city's buses are those of the lines serving it.</li>
+          <li><strong>Type and reason.</strong> Keyword rules on the message text; some messages are misfiled.</li>
+          <li><strong>Daily charts.</strong> Hollow points and lighter bars: days with fewer than 48 snapshots.</li>
+          <li><strong>Cancelled departures.</strong> Departure times listed in cancellation messages, per day in effect; unlisted cancellations are not seen. Share = cancelled ÷ (departures scheduled on <span class="reference-day"></span> × days); a little low over weekends.</li>
+          <li><strong>Best and worst.</strong> Severity = 100 × (3 × interruption + 2 × cancellation + 1 × deviation or delay + 0.5 × other messages) ÷ buses. Weights are subjective; a cancellation message counts once however many departures it lists. Operating companies with ≥ 50 buses; ties go to more buses.</li>
         </ul>
         <p>Code and data notes: <a href="https://github.com/victoris93/idfm-bus-disruptions">github.com/victoris93/idfm-bus-disruptions</a>. Data: Île-de-France Mobilités (PRIM, open data). Map borders: <a href="https://github.com/gregoiredavid/france-geojson">france-geojson</a> (IGN data).</p>
       </div>
       <div class="method-text" lang="fr" hidden>
         <ul>
-          <li><strong>Source.</strong> Le <a href="https://prim.iledefrance-mobilites.fr/fr/apis/idfm-disruptions_bulk">flux de perturbations en temps réel de PRIM</a>, relevé toutes les 30 minutes (depuis le 7 décembre 2026).</li>
-          <li><strong>Perturbation.</strong> Un message de gravité <em>bloquante</em> ou <em>perturbée</em> sur une ligne de bus ou l'un de ses arrêts.</li>
-          <li><strong>Type et motif.</strong> Des règles de mots-clés appliquées au texte du message, et non un champ rempli par PRIM.</li>
-          <li><strong>Distance à Paris.</strong> Du centre de chaque commune au centre de Paris 1er. Le motif principal d'une commune est son motif le plus fréquent.</li>
-          <li><strong>Départs supprimés.</strong> Les horaires de départ qu'un message de suppression liste (« Départs de Gare d'Argenteuil : 06h57, 07h21… »), comptés chaque jour où le message est en vigueur ; les horaires qui bornent une période (« de 9h30 à 12h30 ») sont exclus. Les départs supprimés sans message ne sont pas vus. La part supprimée les divise par les départs que les horaires prévoient le <span class="reference-day"></span>, multipliés par le nombre de jours de la période ; le week-end et les jours fériés en prévoient moins, la part y est donc un peu sous-estimée.</li>
-          <li><strong>Classements des meilleurs et des pires.</strong> Un score de gravité : les perturbations pour 100 bus, les types pondérés par la gêne causée (subjectif). Une ligne interrompue compte 3, des départs supprimés 2 (le bus ne passe pas du tout), une déviation ou des retards comptent 1 (le bus passe quand même), un changement d'horaires ou un autre message 0,5. Seuls les exploitants ayant au moins 50 bus en service sont classés ; à score égal, celui qui a le plus de bus passe devant.</li>
+          <li><strong>Source.</strong> Le <a href="https://prim.iledefrance-mobilites.fr/fr/apis/idfm-disruptions_bulk">flux de perturbations en temps réel de PRIM</a>, relevé toutes les 30 minutes depuis le 7 décembre 2026 ; dernier relevé le <span class="last-snapshot"></span>. Un incident bref entre deux relevés peut échapper.</li>
+          <li><strong>Perturbation.</strong> Un message <em>bloquant</em> ou <em>perturbé</em> sur une ligne ou un arrêt de bus ; les doublons comptent une fois. Les travaux sont exclus.</li>
+          <li><strong>Bus.</strong> Le pic de courses de bus en cours le <span class="reference-day"></span> (GTFS) ; tout « pour 100 bus » divise par ce nombre. Les bus d'une commune sont ceux des lignes qui la desservent.</li>
+          <li><strong>Type et motif.</strong> Des règles de mots-clés sur le texte ; certains messages sont mal classés.</li>
+          <li><strong>Graphiques par jour.</strong> Points creux et barres claires : jours de moins de 48 relevés.</li>
+          <li><strong>Départs supprimés.</strong> Les horaires listés dans les messages de suppression, par jour en vigueur ; les suppressions non listées ne sont pas vues. Part = supprimés ÷ (départs prévus le <span class="reference-day"></span> × jours) ; un peu basse sur les week-ends.</li>
+          <li><strong>Meilleurs et pires.</strong> Gravité = 100 × (3 × interruption + 2 × suppression + 1 × déviation ou retard + 0,5 × autres messages) ÷ bus. Poids subjectifs ; un message de suppression compte une fois quel que soit le nombre de départs listés. Exploitants d'au moins 50 bus ; à égalité, le plus de bus passe devant.</li>
         </ul>
         <p>Code et notes sur les données : <a href="https://github.com/victoris93/idfm-bus-disruptions">github.com/victoris93/idfm-bus-disruptions</a>. Données : Île-de-France Mobilités (PRIM, open data). Contours de la carte : <a href="https://github.com/gregoiredavid/france-geojson">france-geojson</a> (données IGN).</p>
       </div>

@@ -1019,32 +1019,6 @@ function kmBetween([lon1, lat1], [lon2, lat2]) {
   return Math.hypot((lon1 - lon2) * kx, (lat1 - lat2) * 110.57);
 }
 
-// Ranks, ties sharing the mean of their positions.
-function ranks(values) {
-  const order = values.map((v, i) => [v, i]).sort((a, b) => a[0] - b[0]);
-  const result = new Array(values.length);
-  for (let i = 0; i < order.length;) {
-    let j = i;
-    while (j + 1 < order.length && order[j + 1][0] === order[i][0]) j += 1;
-    for (let k = i; k <= j; k += 1) result[order[k][1]] = (i + j) / 2;
-    i = j + 1;
-  }
-  return result;
-}
-
-function spearman(xs, ys) {
-  if (xs.length < 3) return null;
-  const [rx, ry] = [ranks(xs), ranks(ys)];
-  const mean = rx.reduce((a, b) => a + b, 0) / rx.length;
-  let sxy = 0, sxx = 0, syy = 0;
-  for (let i = 0; i < rx.length; i += 1) {
-    sxy += (rx[i] - mean) * (ry[i] - mean);
-    sxx += (rx[i] - mean) ** 2;
-    syy += (ry[i] - mean) ** 2;
-  }
-  return sxx > 0 && syy > 0 ? sxy / Math.sqrt(sxx * syy) : null;
-}
-
 function renderDistance(inRange) {
   const card = document.getElementById("card-distance");
   const container = card.querySelector(".chart");
@@ -1113,7 +1087,7 @@ function renderDistance(inRange) {
 
   // Scales: distance across, rate up on a log scale.
   const width = container.clientWidth;
-  const left = 48, right = 16, top = 60, plotHeight = Math.min(420, Math.max(260, width * 0.42));
+  const left = 48, right = 16, top = 24, plotHeight = Math.min(420, Math.max(260, width * 0.42));
   const stripTop = top + plotHeight + 14, stripHeight = 34;
   const bottom = stripTop + stripHeight;
   const height = bottom + 44;
@@ -1188,19 +1162,6 @@ function renderDistance(inRange) {
     svgText(root, cx + radius(picked.buses) + 6, cy - 6, data.communes[picked.code], { class: "halo", "font-weight": 600 });
   }
 
-  // Spearman's ρ between distance and rate, on the coloured cities with enough buses
-  // (a city with a handful of buses gets a huge rate from a single message).
-  const counted = cities.filter(city => lit(city) && city.buses >= MIN_BUSES_RANKED);
-  const rho = spearman(counted.map(c => c.km), counted.map(c => c.value));
-  const boxX = width - right;
-  if (rho === null) {
-    svgText(root, boxX, 26, t("distanceRhoNone", { min: MIN_BUSES_RANKED }), { class: "distance-rho-foot", "text-anchor": "end" });
-  } else {
-    const rhoText = new Intl.NumberFormat(t("locale"), { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: "exceptZero" }).format(rho);
-    svgText(root, boxX, 16, t("distanceRho", { rho: rhoText }), { class: "distance-rho", "text-anchor": "end" });
-    svgText(root, boxX, 32, t("distanceRhoFoot", { n: whole.format(counted.length), min: MIN_BUSES_RANKED, reason: state.reason, count: absolute() }),
-      { class: "distance-rho-foot", "text-anchor": "end" });
-  }
   container.replaceChildren(root);
 }
 
@@ -1732,6 +1693,7 @@ function applyLanguage() {
   const longDay = new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
   for (const node of document.querySelectorAll(".reference-day")) node.textContent = longDay.format(utcDate(data.reference_day));
   document.getElementById("subtitle").textContent = t("subtitle");
+  for (const node of document.querySelectorAll(".last-snapshot")) node.textContent = stampLabel(data.updated);
   fillLegends();
 }
 
