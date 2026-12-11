@@ -62,7 +62,7 @@
       <figure class="card wide" id="card-podium">
         <figcaption>
           <div>
-            <h2 data-i18n="podiumTitle">The worst and the best operating companies</h2>
+            <h2 data-i18n="podiumTitle">Severity score, highest and lowest operating companies</h2>
             <p id="podium-note"></p>
           </div>
           <button type="button" class="table-toggle" aria-pressed="false" data-i18n="table">Table</button>
@@ -243,7 +243,7 @@
           <li><strong>Type and reason.</strong> Keyword rules on the message text; some messages are misfiled.</li>
           <li><strong>Daily charts.</strong> Hollow points and lighter bars: days with fewer than 48 snapshots.</li>
           <li><strong>Cancelled departures.</strong> Departure times listed in cancellation messages, per day in effect; unlisted cancellations are not seen. Share = cancelled ÷ (departures scheduled on <span class="reference-day"></span> × days); a little low over weekends.</li>
-          <li><strong>Best and worst.</strong> Severity = 100 × (3 × interruption + 2 × cancellation + 1 × deviation or delay + 0.5 × other messages) ÷ buses. Weights are subjective; a cancellation message counts once however many departures it lists. Operating companies with ≥ 50 buses; ties go to more buses.</li>
+          <li><strong>Severity score.</strong> Severity = 100 × (3 × interruption + 2 × cancellation + 1 × deviation or delay + 0.5 × other messages) ÷ buses. Weights are subjective; a cancellation message counts once however many departures it lists. Operating companies with ≥ 50 buses; ties go to more buses.</li>
         </ul>
         <p>Code and data notes: <a href="https://github.com/victoris93/idfm-bus-disruptions">github.com/victoris93/idfm-bus-disruptions</a>. Data: Île-de-France Mobilités (PRIM, open data). Map borders: <a href="https://github.com/gregoiredavid/france-geojson">france-geojson</a> (IGN data).</p>
       </div>
@@ -255,7 +255,7 @@
           <li><strong>Type et motif.</strong> Des règles de mots-clés sur le texte ; certains messages sont mal classés.</li>
           <li><strong>Graphiques par jour.</strong> Points creux et barres claires : jours de moins de 48 relevés.</li>
           <li><strong>Départs supprimés.</strong> Les horaires listés dans les messages de suppression, par jour en vigueur ; les suppressions non listées ne sont pas vues. Part = supprimés ÷ (départs prévus le <span class="reference-day"></span> × jours) ; un peu basse sur les week-ends.</li>
-          <li><strong>Meilleurs et pires.</strong> Gravité = 100 × (3 × interruption + 2 × suppression + 1 × déviation ou retard + 0,5 × autres messages) ÷ bus. Poids subjectifs ; un message de suppression compte une fois quel que soit le nombre de départs listés. Exploitants d'au moins 50 bus ; à égalité, le plus de bus passe devant.</li>
+          <li><strong>Score de gravité.</strong> Gravité = 100 × (3 × interruption + 2 × suppression + 1 × déviation ou retard + 0,5 × autres messages) ÷ bus. Poids subjectifs ; un message de suppression compte une fois quel que soit le nombre de départs listés. Exploitants d'au moins 50 bus ; à égalité, le plus de bus passe devant.</li>
         </ul>
         <p>Code et notes sur les données : <a href="https://github.com/victoris93/idfm-bus-disruptions">github.com/victoris93/idfm-bus-disruptions</a>. Données : Île-de-France Mobilités (PRIM, open data). Contours de la carte : <a href="https://github.com/gregoiredavid/france-geojson">france-geojson</a> (données IGN).</p>
       </div>

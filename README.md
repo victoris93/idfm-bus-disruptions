@@ -134,7 +134,7 @@ scheduled of every (who, where) pair, keyed `who|where`: who is `*`, `c:<company
   bounding a period ("de 9h30 à 12h30", "à partir de 20h") are left out. The share
   cancelled divides them by the departures scheduled on the reference Tuesday (one per
   GTFS bus trip) times the days in the period.
-- **Best and worst operating companies**: a severity score, disruptions per 100 buses
+- **Severity score (highest and lowest operating companies)**: a severity score, disruptions per 100 buses
   each weighted by what a passenger loses: a line interrupted 3, cancelled departures 2
   (no bus at all), a deviation or delays 1 (the bus still comes), a timetable change or
   other message 0.5 (`SEVERITY` in `site/dashboard.js`). Only operating companies with
