@@ -907,7 +907,8 @@ const SEVERITY = {
 const MIN_BUSES_PODIUM = 50;
 const PODIUM = 3;
 
-const PODIUM_COLOR = "#4a4f57"; // one neutral colour for both ends: the score speaks, not the paint
+const PODIUM_WORST_COLOR = "#e0294a";
+const PODIUM_BEST_COLOR = "#1f8a4c";
 const PODIUM_STEPS = [96, 68, 46]; // block heights of 1st, 2nd and 3rd: rank, not score
 
 // An abstract podium: 2nd, 1st, 3rd from left to right, each block as tall as its rank.
@@ -985,9 +986,9 @@ function renderPodium(inRange) {
   card.querySelector(".podium-best h3").textContent = t("podiumBest", { n: best.length || PODIUM });
   const worstBox = card.querySelector(".podium-worst .podium-chart");
   const bestBox = card.querySelector(".podium-best .podium-chart");
-  if (worst.length) drawPodium(worstBox, worst, PODIUM_COLOR, tip, onClick);
+  if (worst.length) drawPodium(worstBox, worst, PODIUM_WORST_COLOR, tip, onClick);
   else emptyState(worstBox, t("noBuses"));
-  if (best.length) drawPodium(bestBox, best, PODIUM_COLOR, tip, onClick);
+  if (best.length) drawPodium(bestBox, best, PODIUM_BEST_COLOR, tip, onClick);
   else emptyState(bestBox, t("podiumTooFew"));
   document.getElementById("podium-note").textContent = t("podiumNote");
   fillTable(card.querySelector(".table-view"),
