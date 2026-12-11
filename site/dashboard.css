@@ -570,3 +570,8 @@ html[lang="fr"] .card::after { content: "Source : Île-de-France Mobilités (PRI
 .chart text.podium-name { font-size: 13px; }
 .chart text.podium-rank { font-size: 18px; font-weight: 700; fill: #ffffff; }
 .chart text.podium-score { font-size: 12px; font-weight: 600; fill: #ffffff; }
+
+/* Reasons chart: icons stand for the reasons, named in the legend below. */
+.reason-icon { fill: #555555; }
+.reason-icons { margin-top: 4px; }
+.reason-icons span { display: inline-flex; align-items: center; gap: 5px; }

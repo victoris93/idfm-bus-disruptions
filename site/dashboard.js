@@ -9,6 +9,13 @@ const TYPE_COLORS = ["#e0294a", "#ff7a1a", "#00b8a0", "#f5b800", "#9b5cf0", "#9e
 const RANKING_COLOR = "#e0294a";
 // Sequential blue ramp, from "none" (the surface) to "all".
 const SEQUENTIAL = ["#ffffff", "#ffe0e4", "#ffbcc4", "#ff8f9d", "#ff5c70", "#e0294a", "#b81a38", "#850f27"];
+// The reasons chart's other ramps: blue for reasons outside the operator's control,
+// gray for messages that give none.
+const SEQUENTIAL_EXTERNAL = ["#ffffff", "#e2eafa", "#c0d1f3", "#8fadea", "#5d88db", "#2f63c4", "#214b9c", "#16346f"];
+const SEQUENTIAL_UNKNOWN = ["#ffffff", "#f0f0f0", "#dcdcdc", "#bdbdbd", "#9a9a9a", "#767676", "#555555", "#363636"];
+const EXTERNAL_REASONS = new Set([
+  "Events, markets, demonstrations", "Street incident, accident, security", "Obstructive parking", "Road traffic", "Weather",
+]);
 const GRID = "#e7e7e7";
 const AXIS = "#c2c2c2";
 const FONT = '"Fira Sans", system-ui, -apple-system, "Segoe UI", sans-serif';
@@ -98,10 +105,10 @@ function barPath(x, y, width, height, rounded) {
     `V${y + height - r}A${r},${r} 0 0 1 ${x + width - r},${y + height}H${x}Z`;
 }
 
-function rampColor(share) {
-  const position = Math.max(0, Math.min(1, share)) * (SEQUENTIAL.length - 1);
-  const i = Math.min(SEQUENTIAL.length - 2, Math.floor(position));
-  const [a, b] = [SEQUENTIAL[i], SEQUENTIAL[i + 1]].map(hex => [1, 3, 5].map(k => parseInt(hex.slice(k, k + 2), 16)));
+function rampColor(share, ramp = SEQUENTIAL) {
+  const position = Math.max(0, Math.min(1, share)) * (ramp.length - 1);
+  const i = Math.min(ramp.length - 2, Math.floor(position));
+  const [a, b] = [ramp[i], ramp[i + 1]].map(hex => [1, 3, 5].map(k => parseInt(hex.slice(k, k + 2), 16)));
   const rgb = a.map((c, k) => Math.round(c + (b[k] - c) * (position - i)));
   const [r, g, bl] = rgb.map(c => {
     const s = c / 255;
@@ -477,6 +484,35 @@ function renderOperators(inRange) {
   more.textContent = state.allOperators ? t("showTopOperators", { shown: OPERATORS_SHOWN }) : t("showAllOperators", { total: ranked.length });
 }
 
+// One icon per reason (Material Design icons, Apache 2.0), for the reasons chart's
+// column headers. A reason without one gets its initial in a circle.
+const REASON_ICONS = {
+  "Operating problems (staff, vehicles)": "M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z",
+  "Events, markets, demonstrations": "M14.4 6L14 4H5v17h2v-7h5.6l.4 2h7V6z",
+  "Street incident, accident, security": "M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z",
+  "Obstructive parking": "M13 3H6v18h4v-6h3c3.31 0 6-2.69 6-6s-2.69-6-6-6zm.2 8H10V7h3.2c1.1 0 2 .9 2 2s-.9 2-2 2z",
+  "Road traffic": "M18.92 6.01C18.72 5.42 18.16 5 17.5 5h-11c-.66 0-1.21.42-1.42 1.01L3 12v8c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h12v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-8l-2.08-5.99zM6.5 16c-.83 0-1.5-.67-1.5-1.5S5.67 13 6.5 13s1.5.67 1.5 1.5S7.33 16 6.5 16zm11 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zM5 11l1.5-4.5h11L19 11H5z",
+  Weather: "M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z",
+  Strike: "M18 11v2h4v-2h-4zm-2 6.61c.96.71 2.21 1.65 3.2 2.39.4-.53.8-1.07 1.2-1.6-.99-.74-2.24-1.68-3.2-2.4-.4.54-.8 1.08-1.2 1.61zM20.4 5.6c-.4-.53-.8-1.07-1.2-1.6-.99.74-2.24 1.68-3.2 2.4.4.53.8 1.07 1.2 1.6.96-.72 2.21-1.65 3.2-2.4zM4 9c-1.1 0-2 .9-2 2v2c0 1.1.9 2 2 2h1v4h2v-4h1l5 3V6L8 9H4zm11.5 3c0-1.33-.58-2.53-1.5-3.35v6.69c.92-.81 1.5-2.01 1.5-3.34z",
+  "Not stated": "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 17h-2v-2h2v2zm2.07-7.75l-.9.92C13.45 12.9 13 13.5 13 15h-2v-.5c0-1.1.45-2.1 1.17-2.83l1.24-1.26c.37-.36.59-.86.59-1.41 0-1.1-.9-2-2-2s-2 .9-2 2H8c0-2.21 1.79-4 4-4s4 1.79 4 4c0 .88-.36 1.68-.93 2.25z",
+};
+
+function reasonRamp(reason) {
+  if (reason === data.not_stated) return SEQUENTIAL_UNKNOWN;
+  return EXTERNAL_REASONS.has(reason) ? SEQUENTIAL_EXTERNAL : SEQUENTIAL;
+}
+
+function reasonIcon(reason, size) {
+  const icon = svg("svg", { width: size, height: size, viewBox: "0 0 24 24", class: "reason-icon", "aria-hidden": "true" });
+  if (REASON_ICONS[reason]) {
+    svg("path", { d: REASON_ICONS[reason] }, icon);
+  } else {
+    svg("circle", { cx: 12, cy: 12, r: 10 }, icon);
+    svgText(icon, 12, 16.5, label(reason).charAt(0), { "text-anchor": "middle", style: "font-size:13px;font-weight:700;fill:#fff" });
+  }
+  return icon;
+}
+
 function renderReasons(inRange, companyOrder) {
   const card = document.getElementById("card-reasons");
   const container = card.querySelector(".chart");
@@ -497,32 +533,17 @@ function renderReasons(inRange, companyOrder) {
   const labelWidth = Math.min(Math.max(...rows.map(r => textWidth(`${r.label} (${r.group.total})`, 12, r.key ? 400 : 600))) + 16, width * 0.3);
   const cellWidth = (width - labelWidth) / data.reasons.length;
   const cellHeight = 30;
-  // Column headers shrink (down to 11px) until their longest word fits the column; a
-  // word still too long is split with a hyphen.
-  const headerRoom = cellWidth - 10;
-  const longestWord = size => Math.max(...data.reasons.flatMap(r => label(r).split(" ").map(word => textWidth(word, size))));
-  let headerSize = 12;
-  while (headerSize > 11 && longestWord(headerSize) > headerRoom) headerSize -= 1;
-  const lineHeight = headerSize + 3;
-  const hyphenate = line => {
-    const parts = [];
-    while (textWidth(line, headerSize) > headerRoom && line.length > 5) {
-      let cut = line.length - 3;
-      while (cut > 2 && textWidth(`${line.slice(0, cut)}-`, headerSize) > headerRoom) cut -= 1;
-      parts.push(`${line.slice(0, cut)}-`);
-      line = line.slice(cut);
-    }
-    return [...parts, line];
-  };
-  const headers = data.reasons.map(r => wrap(label(r), headerRoom, headerSize).flatMap(hyphenate));
-  const headerHeight = Math.max(...headers.map(h => h.length)) * lineHeight + 8;
+  const headerHeight = 34;
   const legendTop = headerHeight + rows.length * cellHeight + 14;
-  const root = svg("svg", { width, height: legendTop + 30, role: "img", "aria-label": t("reasonsAria") });
+  const root = svg("svg", { width, height: legendTop + 44, role: "img", "aria-label": t("reasonsAria") });
 
-  headers.forEach((lines, c) => {
-    lines.forEach((line, l) => {
-      svgText(root, labelWidth + (c + 0.5) * cellWidth, headerHeight - 8 - (lines.length - 1 - l) * lineHeight, line, { class: "secondary", "text-anchor": "middle", style: `font-size:${headerSize}px` });
-    });
+  // Column headers are icons; the legend under the chart names them.
+  data.reasons.forEach((reason, c) => {
+    const icon = reasonIcon(reason, 20);
+    icon.setAttribute("x", labelWidth + (c + 0.5) * cellWidth - 10);
+    icon.setAttribute("y", headerHeight - 26);
+    svg("title", {}, icon).textContent = label(reason);
+    root.appendChild(icon);
   });
   rows.forEach((row, r) => {
     const top = headerHeight + r * cellHeight;
@@ -532,13 +553,13 @@ function renderReasons(inRange, companyOrder) {
     data.reasons.forEach((reason, c) => {
       const count = row.group.byReason.get(reason) || 0;
       const share = percent(count, row.group.total);
-      const color = rampColor(share / 100);
+      const color = rampColor(share / 100, reasonRamp(reason));
       const cell = svg("rect", {
         x: labelWidth + c * cellWidth + 1, y: top + 1, width: cellWidth - 2, height: cellHeight - 2,
         rx: 2, fill: color.fill, stroke: share === 0 ? GRID : "none", class: "mark", tabindex: "0",
         "aria-label": `${row.label}, ${label(reason)}: ${t("pct", share)}`,
       }, group);
-      if (share >= 10) {
+      if (share >= 1) {
         svgText(group, labelWidth + (c + 0.5) * cellWidth, top + cellHeight / 2 + 4, t("pct", share), {
           "text-anchor": "middle", class: color.dark ? "on-dark" : "", "pointer-events": "none",
         });
@@ -551,13 +572,29 @@ function renderReasons(inRange, companyOrder) {
     });
   });
 
-  // Scale legend
-  const gradient = svg("linearGradient", { id: "ramp" }, svg("defs", {}, root));
-  SEQUENTIAL.forEach((hex, i) => svg("stop", { offset: `${(i / (SEQUENTIAL.length - 1)) * 100}%`, "stop-color": hex }, gradient));
-  svg("rect", { x: labelWidth, y: legendTop, width: 160, height: 8, rx: 2, fill: "url(#ramp)", stroke: GRID }, root);
-  svgText(root, labelWidth, legendTop + 22, t("pct", 0), { class: "tick" });
-  svgText(root, labelWidth + 160, legendTop + 22, t("scaleEnd"), { class: "tick", "text-anchor": "end" });
+  // Scale legend: one ramp per kind of reason, 0% to 100% of the row.
+  const defs = svg("defs", {}, root);
+  const ramps = [[SEQUENTIAL, "rampOperator"], [SEQUENTIAL_EXTERNAL, "rampExternal"], [SEQUENTIAL_UNKNOWN, "rampUnknown"]]
+    .map(([ramp, key]) => ({ ramp, key, width: Math.max(80, textWidth(t(key)) + 4) }));
+  const rampGap = 16;
+  const legendWidth = ramps.reduce((sum, r) => sum + r.width, 0) + rampGap * (ramps.length - 1);
+  let x = labelWidth + legendWidth <= width ? labelWidth : 0;
+  const legendLeft = x;
+  for (const { ramp, key, width: rampWidth } of ramps) {
+    const gradient = svg("linearGradient", { id: key }, defs);
+    ramp.forEach((hex, i) => svg("stop", { offset: `${(i / (ramp.length - 1)) * 100}%`, "stop-color": hex }, gradient));
+    svgText(root, x, legendTop + 8, t(key), { class: "tick" });
+    svg("rect", { x, y: legendTop + 14, width: rampWidth, height: 8, rx: 2, fill: `url(#${key})`, stroke: GRID }, root);
+    x += rampWidth + rampGap;
+  }
+  svgText(root, legendLeft, legendTop + 36, t("pct", 0), { class: "tick" });
+  svgText(root, legendLeft + legendWidth, legendTop + 36, t("scaleEnd"), { class: "tick", "text-anchor": "end" });
   container.replaceChildren(root);
+  card.querySelector(".legend").replaceChildren(...data.reasons.map(reason => {
+    const item = element("span");
+    item.append(reasonIcon(reason, 16), label(reason));
+    return item;
+  }));
 }
 
 // Departures a disruption cancels on the days of [first, last] it is live.
