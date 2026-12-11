@@ -310,8 +310,7 @@ h2 {
   background: radial-gradient(ellipse at 50% 40%, #ffffff 0%, #eef0f3 80%);
 }
 #card-map .chart { position: relative; overflow: hidden; }
-#card-map canvas.relief-ground { position: absolute; top: 0; left: 0; pointer-events: none; }
-#card-map svg { position: relative; cursor: grab; display: block; overflow: hidden; touch-action: pan-x pan-y; user-select: none; }
+#card-map svg { cursor: grab; display: block; overflow: hidden; touch-action: pan-x pan-y; user-select: none; }
 #card-map svg:active { cursor: grabbing; }
 .map-zoom { position: absolute; top: 10px; right: 10px; display: flex; flex-direction: column; gap: 4px; }
 .map-zoom button {
