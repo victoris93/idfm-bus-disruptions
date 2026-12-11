@@ -1277,6 +1277,8 @@ function renderMap(inRange) {
   // Projection: km east and north, the north tilted away.
   const shapes = Object.entries(borders.departements).map(([code, ring]) => ({ code, ring: ring.map(toKm) }));
   const inner = borders.arrondissements.map(line => line.map(toKm));
+  // The selected département (or the selected city's) stands out in white, the others in grey.
+  const chosen = state.department && shapes.find(s => s.code === state.department.slice(0, 2));
   const all = shapes.flatMap(s => s.ring);
   const x0 = Math.min(...all.map(p => p[0])), x1 = Math.max(...all.map(p => p[0]));
   const y0 = Math.min(...all.map(p => p[1])), y1 = Math.max(...all.map(p => p[1]));
@@ -1324,9 +1326,10 @@ function renderMap(inRange) {
     world.replaceChildren();
     const line = points => `M${points.map(([x, y]) => `${px(x).toFixed(1)},${py(y).toFixed(1)}`).join("L")}`;
     for (const { ring } of shapes) svg("path", { d: line(ring), transform: `translate(0,${7 * view.k})`, fill: "#d9dbe0" }, world);
-    for (const { ring } of shapes) svg("path", { d: line(ring), fill: "#f4f5f7" }, world);
+    for (const shape of shapes) svg("path", { d: line(shape.ring), fill: !chosen ? "#f4f5f7" : shape === chosen ? "#ffffff" : "#e8eaee" }, world);
     svg("path", { d: inner.map(line).join(""), fill: "none", stroke: "#c8cbd2", "stroke-width": 0.8, "stroke-linejoin": "round" }, world);
     for (const { ring } of shapes) svg("path", { d: line(ring), fill: "none", stroke: "#8f95a1", "stroke-width": 1.2, "stroke-linejoin": "round" }, world);
+    if (chosen) svg("path", { d: line(chosen.ring), fill: "none", stroke: "#191919", "stroke-width": 2, "stroke-linejoin": "round" }, world);
 
     const widen = view.k ** 0.35;
     for (const place of spikes) {
