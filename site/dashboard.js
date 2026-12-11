@@ -605,14 +605,38 @@ function cancelledIn(disruption, [first, last]) {
   return days * disruption.cancelled;
 }
 
+// Who controls a reason: the operator (red), no one it answers for (blue), unknown (gray).
+const CONTROL = [
+  { key: "rampOperator", color: "#e0294a" },
+  { key: "rampExternal", color: "#2f63c4" },
+  { key: "rampUnknown", color: "#9e9e9e" },
+];
+
+function controlOf(reason) {
+  return reason === data.not_stated ? 2 : EXTERNAL_REASONS.has(reason) ? 1 : 0;
+}
+
 function renderCancelDays(slice, [first, last]) {
   const card = document.getElementById("card-cancel-days");
   const container = card.querySelector(".chart");
   const days = Array.from({ length: last - first + 1 }, (_, i) => first + i);
-  const counts = days.map(day => slice.reduce((sum, d) => sum + cancelledIn(d, [day, day]), 0));
+  // Per day, the departures cancelled for each kind of reason (CONTROL order).
+  const parts = days.map(day => {
+    const sums = CONTROL.map(() => 0);
+    for (const d of slice) sums[controlOf(d.reason)] += cancelledIn(d, [day, day]);
+    return sums;
+  });
+  const counts = parts.map(p => p.reduce((a, b) => a + b, 0));
   fillTable(card.querySelector(".table-view"),
-    [{ label: t("day") }, { label: t("snapshots"), number: true }, { label: t("cancelled"), number: true }],
-    days.map((day, i) => [dayLabel(day), whole.format(data.snapshots_per_day[day]), whole.format(counts[i])]));
+    [{ label: t("day") }, { label: t("snapshots"), number: true }, { label: t("cancelled"), number: true }, ...CONTROL.map(c => ({ label: t(c.key), number: true }))],
+    days.map((day, i) => [dayLabel(day), whole.format(data.snapshots_per_day[day]), whole.format(counts[i]), ...parts[i].map(n => whole.format(n))]));
+  card.querySelector(".legend").replaceChildren(...CONTROL.map(c => {
+    const item = element("span");
+    const swatch = element("i");
+    swatch.style.background = c.color;
+    item.append(swatch, t(c.key));
+    return item;
+  }));
 
   const width = container.clientWidth;
   const height = 240;
@@ -630,14 +654,29 @@ function renderCancelDays(slice, [first, last]) {
   days.forEach((day, i) => {
     const partial = data.snapshots_per_day[day] < FULL_DAY_SNAPSHOTS;
     const x = left + i * step + step * 0.15;
-    const bar = svg("rect", {
-      x, y: y(counts[i]), width: Math.max(1, step * 0.7), height: y(0) - y(counts[i]),
-      fill: TYPE_COLORS[1], opacity: partial ? 0.45 : 1, class: "mark", tabindex: "0",
+    const barWidth = Math.max(1, step * 0.7);
+    const bar = svg("g", {
+      opacity: partial ? 0.45 : 1, class: "mark", tabindex: "0",
       "aria-label": `${dayLabel(day)}: ${whole.format(counts[i])} ${t("cancelledShort")}`,
     }, root);
+    svg("rect", { x, y: y(counts[i]), width: barWidth, height: y(0) - y(counts[i]), fill: "transparent" }, bar);
+    // Stacked from the axis up: the operator's part first; a 2px gap between parts.
+    let base = 0;
+    const lastPart = parts[i].findLastIndex(n => n > 0);
+    parts[i].forEach((n, k) => {
+      if (!n) return;
+      const y0 = y(base), y1 = y(base + n);
+      base += n;
+      const h = y0 - y1 - (k === lastPart ? 0 : 2);
+      if (h > 0.5) svg("rect", { x, y: y1 + (k === lastPart ? 0 : 2), width: barWidth, height: h, fill: CONTROL[k].color }, bar);
+    });
     if (counts[i] > 0 && step > 26) svgText(root, x + step * 0.35, y(counts[i]) - 5, whole.format(counts[i]), { class: "tick", "text-anchor": "middle" });
     if (i % labelEvery === 0) svgText(root, x + step * 0.35, height - 8, dayLabel(day), { class: "tick", "text-anchor": "middle" });
-    const tip = { head: t("trendTip", { day: dayLabel(day), snapshots: data.snapshots_per_day[day] }), rows: [{ value: whole.format(counts[i]), label: t("cancelledShort"), color: TYPE_COLORS[1] }] };
+    const tip = {
+      head: t("trendTip", { day: dayLabel(day), snapshots: data.snapshots_per_day[day] }),
+      rows: CONTROL.map((c, k) => ({ value: whole.format(parts[i][k]), label: t(c.key), color: c.color })).filter((_, k) => parts[i][k] > 0),
+      foot: `${whole.format(counts[i])} ${t("cancelledShort")}`,
+    };
     bar.addEventListener("pointermove", event => showTip(event, tip));
     bar.addEventListener("pointerleave", hideTip);
     bar.addEventListener("focus", () => showTipAt(bar, tip));
