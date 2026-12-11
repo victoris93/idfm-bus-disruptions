@@ -9,10 +9,13 @@ const TYPE_COLORS = ["#e0294a", "#ff7a1a", "#00b8a0", "#f5b800", "#9b5cf0", "#9e
 const RANKING_COLOR = "#e0294a";
 // Sequential blue ramp, from "none" (the surface) to "all".
 const SEQUENTIAL = ["#ffffff", "#ffe0e4", "#ffbcc4", "#ff8f9d", "#ff5c70", "#e0294a", "#b81a38", "#850f27"];
-// The reasons chart's other ramps: blue for reasons outside the operator's control,
-// gray for messages that give none.
+// The reasons chart's ramps: orange for reasons on the operator's side (red is the rest
+// of the dashboard's), blue for reasons outside its control, gray for messages that give none.
+const SEQUENTIAL_OPERATOR = ["#ffffff", "#fdebd7", "#fbd3a8", "#f6b06b", "#ec8b33", "#d9730d", "#a95608", "#763b05"];
 const SEQUENTIAL_EXTERNAL = ["#ffffff", "#e2eafa", "#c0d1f3", "#8fadea", "#5d88db", "#2f63c4", "#214b9c", "#16346f"];
 const SEQUENTIAL_UNKNOWN = ["#ffffff", "#f0f0f0", "#dcdcdc", "#bdbdbd", "#9a9a9a", "#767676", "#555555", "#363636"];
+// The reasons chart's legend: how dark a cell is, whatever its colour.
+const INTENSITY = ["#ffffff", "#d9d9d9", "#a6a6a6", "#737373", "#404040", "#191919"];
 const EXTERNAL_REASONS = new Set([
   "Events, markets, demonstrations", "Street incident, accident, security", "Obstructive parking", "Road traffic", "Weather",
 ]);
@@ -499,7 +502,7 @@ const REASON_ICONS = {
 
 function reasonRamp(reason) {
   if (reason === data.not_stated) return SEQUENTIAL_UNKNOWN;
-  return EXTERNAL_REASONS.has(reason) ? SEQUENTIAL_EXTERNAL : SEQUENTIAL;
+  return EXTERNAL_REASONS.has(reason) ? SEQUENTIAL_EXTERNAL : SEQUENTIAL_OPERATOR;
 }
 
 function reasonIcon(reason, size) {
@@ -572,23 +575,28 @@ function renderReasons(inRange, companyOrder) {
     });
   });
 
-  // Scale legend: one ramp per kind of reason, 0% to 100% of the row.
-  const defs = svg("defs", {}, root);
-  const ramps = [[SEQUENTIAL, "rampOperator"], [SEQUENTIAL_EXTERNAL, "rampExternal"], [SEQUENTIAL_UNKNOWN, "rampUnknown"]]
-    .map(([ramp, key]) => ({ ramp, key, width: Math.max(80, textWidth(t(key)) + 4) }));
-  const rampGap = 16;
-  const legendWidth = ramps.reduce((sum, r) => sum + r.width, 0) + rampGap * (ramps.length - 1);
-  let x = labelWidth + legendWidth <= width ? labelWidth : 0;
-  const legendLeft = x;
-  for (const { ramp, key, width: rampWidth } of ramps) {
-    const gradient = svg("linearGradient", { id: key }, defs);
-    ramp.forEach((hex, i) => svg("stop", { offset: `${(i / (ramp.length - 1)) * 100}%`, "stop-color": hex }, gradient));
-    svgText(root, x, legendTop + 8, t(key), { class: "tick" });
-    svg("rect", { x, y: legendTop + 14, width: rampWidth, height: 8, rx: 2, fill: `url(#${key})`, stroke: GRID }, root);
-    x += rampWidth + rampGap;
+  // Scale legend: one bar for how dark a cell is (0% to 100% of the row), then one
+  // patch per kind of reason for its colour; the patches wrap below the bar if narrow.
+  const gradient = svg("linearGradient", { id: "ramp-intensity" }, svg("defs", {}, root));
+  INTENSITY.forEach((hex, i) => svg("stop", { offset: `${(i / (INTENSITY.length - 1)) * 100}%`, "stop-color": hex }, gradient));
+  const barWidth = 120;
+  const patchGap = 16;
+  const patches = CONTROL.map(c => ({ ...c, width: 15 + textWidth(t(c.key)) }));
+  const patchesWidth = patches.reduce((sum, p) => sum + p.width, 0) + patchGap * (patches.length - 1);
+  const oneRow = barWidth + 24 + patchesWidth;
+  const left = labelWidth + oneRow <= width ? labelWidth : 0;
+  svg("rect", { x: left, y: legendTop + 4, width: barWidth, height: 8, rx: 2, fill: "url(#ramp-intensity)", stroke: GRID }, root);
+  svgText(root, left, legendTop + 26, t("pct", 0), { class: "tick" });
+  svgText(root, left + barWidth, legendTop + 26, t("pct", 100), { class: "tick", "text-anchor": "end" });
+  const wraps = left + oneRow > width;
+  let x = wraps ? left : left + barWidth + 24;
+  const y = wraps ? legendTop + 40 : legendTop + 3;
+  for (const { key, color, width: patchWidth } of patches) {
+    svg("rect", { x, y, width: 10, height: 10, rx: 2, fill: color }, root);
+    svgText(root, x + 15, y + 9, t(key), { class: "tick" });
+    x += patchWidth + patchGap;
   }
-  svgText(root, legendLeft, legendTop + 36, t("pct", 0), { class: "tick" });
-  svgText(root, legendLeft + legendWidth, legendTop + 36, t("scaleEnd"), { class: "tick", "text-anchor": "end" });
+  if (wraps) root.setAttribute("height", legendTop + 56);
   container.replaceChildren(root);
   card.querySelector(".legend").replaceChildren(...data.reasons.map(reason => {
     const item = element("span");
@@ -605,9 +613,9 @@ function cancelledIn(disruption, [first, last]) {
   return days * disruption.cancelled;
 }
 
-// Who controls a reason: the operator (red), no one it answers for (blue), unknown (gray).
+// Who controls a reason: the operator (orange), no one it answers for (blue), unknown (gray).
 const CONTROL = [
-  { key: "rampOperator", color: "#e0294a" },
+  { key: "rampOperator", color: "#d9730d" },
   { key: "rampExternal", color: "#2f63c4" },
   { key: "rampUnknown", color: "#9e9e9e" },
 ];
